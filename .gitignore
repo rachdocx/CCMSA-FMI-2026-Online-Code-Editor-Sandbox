@@ -1,0 +1,12 @@
+.DS_Store
+
+# Local environment settings; keep example templates in source control.
+.env
+.env.*
+!.env.example
+**/local.settings.json
+
+# Build and dependency outputs.
+**/bin/
+**/obj/
+**/node_modules/
