@@ -3,7 +3,9 @@ using CodeEditor_Api.Models;
 using CodeEditor_Api.Models.Enums;
 using CodeEditor_Api.Repositories;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Azure.Cosmos;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.Logging;
 
@@ -42,5 +44,37 @@ public class Projects
         _logger.LogInformation("Created project {ProjectId}", savedProject.ProjectId);
 
         return new OkObjectResult(savedProject);
+    }
+
+    [Function("GetProjectById")]
+    public async Task<IActionResult> GetProjectById([HttpTrigger(AuthorizationLevel.Function,"get",Route = "projects/{id}")] HttpRequest req)
+    {
+        var id = req.RouteValues["id"]?.ToString();
+        //to be replaced when we implement auth
+        var userId = "local-test-user";
+
+        var project = await _projectRepository.GetByIdAsync(id, userId);
+
+        return new OkObjectResult(project);
+    }
+
+    [Function("GetProjectByUser")]
+    public async Task<IActionResult> GetProjectsByUser([HttpTrigger(AuthorizationLevel.Function,"get",Route = "projects/user/{userId}")] HttpRequest req)
+    {
+        var userId = req.RouteValues["userId"]?.ToString();
+
+        var projects = await _projectRepository.GetProjectByUserAsync(userId);
+
+        return new OkObjectResult(projects);
+    }
+
+    [Function("DeleteProjectById")]
+    public async Task<IActionResult> DeleteProjectById([HttpTrigger(AuthorizationLevel.Function, "delete", Route = "projects/{id}")] HttpRequest req)
+    {
+        var id = req.RouteValues["id"]?.ToString();
+        var userId = "local-test-user";
+        await _projectRepository.DeleteById(id, userId);
+
+        return new NoContentResult();
     }
 }
