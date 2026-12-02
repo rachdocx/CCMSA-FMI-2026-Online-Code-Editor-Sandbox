@@ -1,6 +1,6 @@
 namespace CodeEditor_Api.Models.Enums;
 
-public enum ProjectLanguage
+public enum FileLanguage
 {
     Python,
     C,

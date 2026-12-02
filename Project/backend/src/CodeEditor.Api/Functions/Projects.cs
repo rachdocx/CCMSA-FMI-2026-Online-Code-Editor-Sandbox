@@ -1,11 +1,8 @@
 using CodeEditor_Api.DTOs;
 using CodeEditor_Api.Models;
-using CodeEditor_Api.Models.Enums;
 using CodeEditor_Api.Repositories;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Azure.Cosmos;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.Logging;
 
@@ -34,7 +31,6 @@ public class Projects
             ProjectId = Guid.NewGuid().ToString(),
             UserId = "local-test-user",
             Name = input.Name,
-            Language = input.Language,
             CreatedAt = now,
             UpdatedAt = now
         };
