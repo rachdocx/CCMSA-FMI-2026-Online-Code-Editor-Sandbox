@@ -1,3 +1,4 @@
+using CodeEditor_Api.DTOs;
 using CodeEditor_Api.Models;
 using CodeEditor_Api.Models.Enums;
 using CodeEditor_Api.Repositories;
@@ -24,12 +25,14 @@ public class Projects
     {
         var now = DateTime.UtcNow;
 
+        var input = await req.ReadFromJsonAsync<CreateProjectDto>();
+        
         var project = new Project
         {
             ProjectId = Guid.NewGuid().ToString(),
             UserId = "local-test-user",
-            Name = "My test project",
-            Language = ProjectLanguage.JavaScript,
+            Name = input.Name,
+            Language = input.Language,
             CreatedAt = now,
             UpdatedAt = now
         };
