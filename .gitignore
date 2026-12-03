@@ -10,3 +10,9 @@
 **/bin/
 **/obj/
 **/node_modules/
+
+# Local Azurite emulator state.
+**/__azurite_*
+**/__blobstorage__/
+**/__queuestorage__/
+**/__tablestorage__/
