@@ -1,10 +1,8 @@
 using Azure.Monitor.OpenTelemetry.Exporter;
-using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Builder;
 using Microsoft.Azure.Functions.Worker.OpenTelemetry;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using OpenTelemetry;
 using CodeEditor_Api.Repositories;
 using Microsoft.Azure.Cosmos;
 
@@ -35,6 +33,7 @@ var cosmosOptions = new CosmosClientOptions
 
 builder.Services.AddSingleton(new CosmosClient(endpoint, key, cosmosOptions));
 builder.Services.AddSingleton<ProjectRepository>();
+
 if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("APPLICATIONINSIGHTS_CONNECTION_STRING")))
 {
     builder.Services.AddOpenTelemetry()

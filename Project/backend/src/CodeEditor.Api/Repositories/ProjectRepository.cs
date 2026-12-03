@@ -12,20 +12,24 @@ public class ProjectRepository
         _container = cosmosClient.GetContainer("CodeEditor", "Projects");
     }
     
+    // PROJECTS BUSINESS LOGIC: 
+    // Creates a Project 
     public async Task<Project> CreateAsync(Project project)
     {
-        ItemResponse<Project> response = await _container.CreateItemAsync(project, new PartitionKey(project.UserId));
+        var response = await _container.CreateItemAsync(project, new PartitionKey(project.UserId));
 
         return response.Resource;
     }
 
+    // Returns a project by its id and if it's owned my a user
     public async Task<Project> GetByIdAsync(string id, string userId)
     {
-        ItemResponse<Project> response = await _container.ReadItemAsync<Project>(id, new PartitionKey(userId));
+        var response = await _container.ReadItemAsync<Project>(id, new PartitionKey(userId));
 
         return response.Resource;
     }
 
+    // Returns all of the projects of a specific user
     public async Task<IReadOnlyList<Project>> GetProjectByUserAsync(string userId)
     {
         var query = _container.GetItemQueryIterator<Project>(
@@ -40,8 +44,28 @@ public class ProjectRepository
         return page.ToList();
     }
 
+    // Deletes a project by id if it's owned by a specific user
     public async Task DeleteById(string id, string userId)
     {
         await _container.DeleteItemAsync<Project>(id, new PartitionKey(userId));
+
+        //TODO: implement recursive delte in the blob storage
     }
+
+    // FILES BUSINESS LOGIC:
+
+    public async Task<Project> AddFilesAsync(string id, string userId, Files file)
+    {
+        var response = await _container.ReadItemAsync<Project>(id, new PartitionKey(userId));
+
+        var project = response.Resource;
+
+        project.Files.Add(file);
+        project.UpdatedAt = DateTime.UtcNow;
+
+        var updated = await _container.ReplaceItemAsync(project, id, new PartitionKey(userId));
+
+        return updated.Resource;
+    }
+
 }
