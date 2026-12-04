@@ -3,6 +3,7 @@ using CodeEditor_Api.Models;
 using CodeEditor_Api.Repositories;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Azure.Cosmos;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.Logging;
 
@@ -12,11 +13,13 @@ public class Projects
 {
     private readonly ILogger<Projects> _logger;
     private readonly ProjectRepository _projectRepository;
+    private readonly FileStorageRepository _fileStorageRepository;
 
-    public Projects(ILogger<Projects> logger, ProjectRepository projectRepository)
+    public Projects(ILogger<Projects> logger, ProjectRepository projectRepository, FileStorageRepository fileStorageRepository)
     {
         _logger = logger;
         _projectRepository = projectRepository;
+        _fileStorageRepository = fileStorageRepository;
     }
 
     [Function("CreateProject")]
@@ -69,6 +72,16 @@ public class Projects
     {
         var id = req.RouteValues["id"]?.ToString();
         var userId = "local-test-user";
+        
+        var project = await _projectRepository.GetByIdAsync(id, userId);
+
+        foreach(Files file in project.Files)
+        {
+            if(file.BlobName is not null)
+            {
+                await _fileStorageRepository.DeleteAsync(file);
+            }
+        }
         await _projectRepository.DeleteById(id, userId);
 
         return new NoContentResult();

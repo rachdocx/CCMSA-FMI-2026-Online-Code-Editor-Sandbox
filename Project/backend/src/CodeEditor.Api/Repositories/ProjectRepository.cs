@@ -51,7 +51,7 @@ public class ProjectRepository
 
     // Deletes a project by id if it's owned by a specific user
     public async Task DeleteById(string id, string userId)
-    {
+    {   
         await _container.DeleteItemAsync<Project>(id, new PartitionKey(userId));
 
         //TODO: implement recursive delte in the blob storage
