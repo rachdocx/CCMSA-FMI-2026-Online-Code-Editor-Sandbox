@@ -1,3 +1,4 @@
+using System.Net.Http.Headers;
 using CodeEditor_Api.Models;
 using Microsoft.Azure.Cosmos;
 
@@ -7,6 +8,10 @@ public class ProjectRepository
 {
     private readonly Container _container;
 
+    public static string BlobNameBuilder(string userId, string projectId, string fileId)
+    {
+        return $"users/{userId}/projects/{projectId}/{fileId}";
+    }
     public ProjectRepository(CosmosClient cosmosClient)
     {
         _container = cosmosClient.GetContainer("CodeEditor", "Projects");
@@ -60,7 +65,10 @@ public class ProjectRepository
 
         var project = response.Resource;
 
+        file.BlobName = BlobNameBuilder(userId, project.ProjectId, file.FileId);
+        
         project.Files.Add(file);
+
         project.UpdatedAt = DateTime.UtcNow;
 
         var updated = await _container.ReplaceItemAsync(project, id, new PartitionKey(userId));
@@ -68,4 +76,18 @@ public class ProjectRepository
         return updated.Resource;
     }
 
+    public async Task<Files?> GetFileAsync(string idProject, string idFile, string userId)
+    {
+        var project = await this.GetByIdAsync(idProject, userId);
+
+        foreach(Files file in project.Files)
+        {
+            if(idFile == file.FileId)
+            {
+                return file;
+            }
+        }
+
+        return null;
+    }
 }

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.Logging;
+using Microsoft.Azure.Cosmos;
 
 namespace CodeEditor_Api.Functions;
 
@@ -12,11 +13,13 @@ public class ProjectsFiles
 {
     private readonly ILogger<Files> _logger;
     private readonly ProjectRepository _projectRepository;
+    private readonly FileStorageRepository _fileStorageRepository;
 
-    public ProjectsFiles(ILogger<Files> logger, ProjectRepository projectRepository)
+    public ProjectsFiles(ILogger<Files> logger, ProjectRepository projectRepository, FileStorageRepository fileStorageRepository)
     {
         _logger = logger;
         _projectRepository = projectRepository;
+        _fileStorageRepository = fileStorageRepository;
     }
 
     [Function("CreateFile")]
@@ -35,13 +38,48 @@ public class ProjectsFiles
             UpdatedAt = now,
         };
 
+
         var id = req.RouteValues["id"]?.ToString();
         var userId = "local-test-user";
 
         var savedFiles = await _projectRepository.AddFilesAsync(id, userId, file);
+        await _fileStorageRepository.UploadAsync(file, "");
 
         _logger.LogInformation("Created File {fileId}", file.FileId);
 
         return new OkObjectResult(savedFiles);
+    }
+
+    [Function("GetFileContent")]
+    public async Task<IActionResult> GetFileContent([HttpTrigger(AuthorizationLevel.Function, "get", Route ="projects/{idProject}/files/{idFile}")] HttpRequest req)
+    {
+        var idProject = req.RouteValues["idProject"]?.ToString();
+        var idFile = req.RouteValues["idFile"]?.ToString();
+        var userId = "local-test-user";
+
+        try{
+            var file = await _projectRepository.GetFileAsync(idProject, idFile, userId);
+
+            if(file is null)
+            {
+                return new NotFoundResult();
+            }
+
+            var content = await _fileStorageRepository.DownloadContentAsync(file);
+
+            var dto = new GetFileContentDto
+            {
+                FileId = file.FileId,
+                Name = file.FileId,
+                Language = file.Language,
+                Content = content
+            };
+
+            return new OkObjectResult(dto);
+        }
+        catch (CosmosException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return new NotFoundResult();
+        }
     }
 }
