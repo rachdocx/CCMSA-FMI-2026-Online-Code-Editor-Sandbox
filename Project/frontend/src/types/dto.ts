@@ -1,4 +1,4 @@
-export type FileLanguage = "Python" | "Cpp" | "JavaScript" | "Java"
+export type FileLanguage = "Python" | "C" | "Cpp" | "JavaScript" | "Java"
 
 export interface GetFileContentDto {
     fileId: string;
