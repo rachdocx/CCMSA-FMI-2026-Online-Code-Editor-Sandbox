@@ -11,7 +11,7 @@ function App() {
 
   return (
     <>
-    <button onClick={() => createProject("proiect nerd")}>Create a project</button>
+    <button onClick={() => createProject({ name: "proiect nerd" })}>Create a project</button>
     <ProjectList userId='local-test-user'></ProjectList>
     <Editor height="90vh" defaultLanguage="go" defaultValue="//hellowrrsss????" onChange={(value) => setContent(value ?? "")} />;
 

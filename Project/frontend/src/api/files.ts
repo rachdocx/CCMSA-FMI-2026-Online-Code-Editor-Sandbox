@@ -1,10 +1,10 @@
-import { type CreateProjectDto, type CreateFileDto, type FileLanguage, type GetFileContentDto, type GetProjectDto } from "../types/dto";
+import type { CreateFileDto, GetFileContentDto, GetProjectDto } from "../types/dto";
 import { apiRequest } from "./client";
 
-export function createFile(projectId: string, name: string, language: FileLanguage){
-    return apiRequest<GetProjectDto>("POST", `/projects/${projectId}/files`, {name, language})
+export function createFile(projectId: string, file: CreateFileDto) {
+  return apiRequest<GetProjectDto>("POST", `/projects/${projectId}/files`, file);
 }
 
-export function getFileCotent(projectId: string, fileId: string ){
-    return apiRequest<GetFileContentDto>("GET", `/projects/${projectId}/files/${fileId}`)
+export function getFileContent(projectId: string, fileId: string) {
+  return apiRequest<GetFileContentDto>("GET", `/projects/${projectId}/files/${fileId}`);
 }
