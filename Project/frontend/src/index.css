@@ -12,3 +12,44 @@ html, body, #root {
   height: 100%;
   margin: 0;
 }
+.muted {
+  opacity: 0.6;
+}
+
+.error {
+  color: var(--red, #f38ba8);
+}
+
+.create-project-form,
+.create-file-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5lh;
+}
+
+.editor-pane {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.editor-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 1ch;
+  padding: 0.25lh 1ch;
+  border-bottom: 1px solid var(--foreground2, #555);
+}
+
+.editor-toolbar__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-pane__editor {
+  flex: 1;
+  min-height: 0;
+}

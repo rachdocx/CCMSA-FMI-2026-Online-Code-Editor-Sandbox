@@ -31,3 +31,7 @@ export interface GetProjectDto{
     createdAt: string;
     updatedAt: string;
 }
+
+export interface UpdateFileContentDto {
+    content: string;
+}

@@ -1,5 +1,4 @@
-
-const BASE_URL = "http://localhost:7071/api";
+import { API_BASE_URL } from "../config";
 
 export async function apiRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
   
@@ -11,7 +10,7 @@ export async function apiRequest<T>(method: string, path: string, body?: unknown
   // const token = await getAccessToken();
   // headers["Authorization"] = "Bearer " + token;
 
-  const response = await fetch(BASE_URL + path, {
+  const response = await fetch(API_BASE_URL + path, {
     method: method,
     headers: headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,

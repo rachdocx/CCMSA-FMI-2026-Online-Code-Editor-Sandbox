@@ -70,7 +70,7 @@ public class ProjectsFiles
             var dto = new GetFileContentDto
             {
                 FileId = file.FileId,
-                Name = file.FileId,
+                Name = file.Name,
                 Language = file.Language,
                 Content = content
             };
@@ -81,5 +81,47 @@ public class ProjectsFiles
         {
             return new NotFoundResult();
         }
+    }
+
+    [Function("UpdateFileContent")]
+    public async Task<IActionResult> UpdateFileContent([HttpTrigger(AuthorizationLevel.Function, "put", Route = "projects/{idProject}/files/{idFile}")] HttpRequest req)
+    {
+        var idProject = req.RouteValues["idProject"]?.ToString();
+        var idFile = req.RouteValues["idFile"]?.ToString();
+        var userId = "local-test-user";
+
+        var content = await req.ReadFromJsonAsync<UpdateFileContentDto>();
+
+        if(content is null)
+        {
+            return new BadRequestResult();
+        }
+
+        try
+        {
+            var file = await _projectRepository.GetFileAsync(idProject, idFile, userId);
+
+            if (file is null)
+            {
+                return new NotFoundResult();
+            }
+            
+            await _fileStorageRepository.UploadAsync(file, content.Content);
+
+            return new OkObjectResult(
+
+                new GetFileContentDto
+                {
+                    FileId = file.FileId,
+                    Name = file.Name,
+                    Language = file.Language,
+                    Content = content.Content
+                }
+            );
+        }catch (CosmosException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return new NotFoundResult();
+        }
+
     }
 }

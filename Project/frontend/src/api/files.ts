@@ -1,4 +1,9 @@
-import type { CreateFileDto, GetFileContentDto, GetProjectDto } from "../types/dto";
+import type {
+  CreateFileDto,
+  GetFileContentDto,
+  GetProjectDto,
+  UpdateFileContentDto,
+} from "../types/dto";
 import { apiRequest } from "./client";
 
 export function createFile(projectId: string, file: CreateFileDto) {
@@ -7,4 +12,9 @@ export function createFile(projectId: string, file: CreateFileDto) {
 
 export function getFileContent(projectId: string, fileId: string) {
   return apiRequest<GetFileContentDto>("GET", `/projects/${projectId}/files/${fileId}`);
+}
+
+
+export function saveFileContent(projectId: string, fileId: string, file: UpdateFileContentDto) {
+  return apiRequest<GetFileContentDto>("PUT", `/projects/${projectId}/files/${fileId}`, file);
 }
