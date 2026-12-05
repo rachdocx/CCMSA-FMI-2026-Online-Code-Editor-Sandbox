@@ -47,7 +47,7 @@ public class ProjectsFiles
 
         _logger.LogInformation("Created File {fileId}", file.FileId);
 
-        return new OkObjectResult(savedFiles);
+        return new OkObjectResult(GetProjectDto.FromModel(savedFiles));
     }
 
     [Function("GetFileContent")]

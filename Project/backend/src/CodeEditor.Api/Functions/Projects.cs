@@ -42,7 +42,7 @@ public class Projects
 
         _logger.LogInformation("Created project {ProjectId}", savedProject.ProjectId);
 
-        return new OkObjectResult(savedProject);
+        return new OkObjectResult(GetProjectDto.FromModel(project));
     }
 
     [Function("GetProjectById")]
@@ -54,7 +54,7 @@ public class Projects
 
         var project = await _projectRepository.GetByIdAsync(id, userId);
 
-        return new OkObjectResult(project);
+        return new OkObjectResult(GetProjectDto.FromModel(project));
     }
 
     [Function("GetProjectByUser")]
@@ -64,7 +64,13 @@ public class Projects
 
         var projects = await _projectRepository.GetProjectByUserAsync(userId);
 
-        return new OkObjectResult(projects);
+        var dtos = new List<GetProjectDto>();
+        foreach (Project p in projects)
+        {
+            dtos.Add(GetProjectDto.FromModel(p));
+        }
+        return new OkObjectResult(dtos);
+
     }
 
     [Function("DeleteProjectById")]

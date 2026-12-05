@@ -1,21 +1,20 @@
 import './App.css'
 import Editor from '@monaco-editor/react';
 
-import { createFile, createProject, deleteProjectById } from './api/files';
-import { useState } from 'react';
 
+import { useState } from 'react';
+import { createProject } from './api/projects';
+import { ProjectList } from './components/projects/projectsList';
 function App() {
 
   const [content, setContent] = useState("");
 
   return (
     <>
-    <button onClick={() => createFile("08465113-56fd-47ae-85fe-5d9edafc48d4", "myfirstproject", "Python" )}>Create a file</button>
-    <button onClick={() => createProject("myfirstproject")}>Create a project</button>
-    <button onClick={() => deleteProjectById("08465113-56fd-47ae-85fe-5d9edafc48d4")}>Delete a project</button>
+    <button onClick={() => createProject("proiect nerd")}>Create a project</button>
+    <ProjectList userId='local-test-user'></ProjectList>
     <Editor height="90vh" defaultLanguage="go" defaultValue="//hellowrrsss????" onChange={(value) => setContent(value ?? "")} />;
 
-    
     </>
   )
 }

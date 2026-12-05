@@ -11,6 +11,14 @@ export interface CreateProjectDto{
     name: string;
 }
 
+export interface FileDto {
+  fileId: string;
+  name: string;
+  language: FileLanguage;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface CreateFileDto{
     name: string;
     language: FileLanguage;
@@ -18,7 +26,7 @@ export interface CreateFileDto{
 
 export interface GetProjectDto{
     projectId: string;
-    userId: string;
+    files: FileDto[];
     name: string;
     createdAt: string;
     updatedAt: string;
