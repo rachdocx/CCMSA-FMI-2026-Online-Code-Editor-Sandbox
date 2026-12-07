@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Net.Http.Headers;
 using CodeEditor_Api.Models;
 using Microsoft.Azure.Cosmos;
@@ -89,5 +90,33 @@ public class ProjectRepository
         }
 
         return null;
+    }
+
+    public async Task<Project?> DeleteFilesAsync(string idProject, Files file, string userId)
+    {
+        var response = await _container.ReadItemAsync<Project>(idProject, new PartitionKey(userId));
+
+        var project = response.Resource;
+        
+        Files? removed = null;
+        for(int i = 0; i < project.Files.Count; i++)
+        {
+            if(project.Files[i].FileId == file.FileId)
+            {
+                removed = project.Files[i];
+                project.Files.RemoveAt(i);
+                break;
+            }
+        }
+
+        if(removed is null)
+        {
+            return null;
+        }
+        
+        project.UpdatedAt = DateTime.UtcNow;
+
+        var updated = await _container.ReplaceItemAsync(project, idProject, new PartitionKey(userId));
+        return updated.Resource;
     }
 }

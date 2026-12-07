@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.Logging;
 using Microsoft.Azure.Cosmos;
+using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace CodeEditor_Api.Functions;
 
@@ -123,5 +124,42 @@ public class ProjectsFiles
             return new NotFoundResult();
         }
 
+    }
+
+    [Function("DeleteFile")]
+    public async Task<IActionResult> DeleteFile([HttpTrigger(AuthorizationLevel.Function, "delete", Route = "projects/{idProject}/files/{idFile}")] HttpRequest req)
+    {
+        var idProject = req.RouteValues["idProject"]?.ToString();
+        var idFile = req.RouteValues["idFile"]?.ToString();
+        var userId = "local-test-user";
+
+        if(idProject is null)
+        {
+            return new BadRequestResult();
+        }
+
+        if(idFile is null)
+        {
+            return new BadRequestResult();
+        }
+
+        try
+        {
+            var file = await _projectRepository.GetFileAsync(idProject, idFile, userId);
+
+            if(file is null)
+            {
+                return new BadRequestResult();
+            }
+
+            await _fileStorageRepository.DeleteAsync(file);
+            await _projectRepository.DeleteFilesAsync(idProject, file, userId);
+        }
+        catch (CosmosException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return new NotFoundResult();
+        }
+
+        return new NoContentResult();
     }
 }
