@@ -9,7 +9,7 @@ import { FileList } from "../components/files/FileList";
 import { CodeEditor } from "../components/editor/CodeEditor";
 import { EditorToolbar } from "../components/editor/EditorToolbar";
 import { toMonacoLanguage } from "../components/editor/monacoLanguage";
-import { saveFileContent } from "../api/files";
+import { deleteFile, saveFileContent } from "../api/files";
 
 interface Draft {
   fileId: string;
@@ -66,6 +66,24 @@ export function EditorPage() {
     }
   }
 
+  async function handleDelete(){
+    if(!selectedProjectId)
+      return;
+    if(!selectedFileId)
+      return;
+
+    const fileId = selectedFileId;
+    const projectId = selectedProjectId;
+    try{
+      await deleteFile(projectId, fileId);
+    }catch (err){
+      setSaveError({ fileId, message: err instanceof Error ? err.message : String(err) });
+    }finally{
+      setSelectedFileId(null);
+      setSelectedProjectId(null);
+    }
+
+  }
   // Ctrl+S / Cmd+S saves instead of opening the browser's "save page" dialog.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -132,6 +150,7 @@ export function EditorPage() {
           isSaving={isSaving}
           error={currentSaveError}
           onSave={() => void handleSave()}
+          onDelete={() => void handleDelete()}
         />
         <div className="editor-pane__editor">
           <CodeEditor

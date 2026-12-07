@@ -9,6 +9,7 @@ interface FileListItemProps {
 export function FileListItem({ file, isSelected, onSelect }: FileListItemProps) {
   return (
     <li>
+      <div>
       <button
         size-="small"
         variant-={isSelected ? "blue" : undefined}
@@ -17,6 +18,7 @@ export function FileListItem({ file, isSelected, onSelect }: FileListItemProps) 
       >
         {file.name}
       </button>
+      </div>
     </li>
   );
 }

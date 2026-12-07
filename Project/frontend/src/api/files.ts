@@ -18,3 +18,7 @@ export function getFileContent(projectId: string, fileId: string) {
 export function saveFileContent(projectId: string, fileId: string, file: UpdateFileContentDto) {
   return apiRequest<GetFileContentDto>("PUT", `/projects/${projectId}/files/${fileId}`, file);
 }
+
+export function deleteFile(projectId: string, fileId: string){
+  return apiRequest<void>("DELETE", `/projects/${projectId}/files/${fileId}`);
+}
