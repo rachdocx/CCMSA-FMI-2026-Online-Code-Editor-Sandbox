@@ -1,11 +1,9 @@
 import { useState, type FormEvent } from "react";
-import type { CreateFileDto, FileLanguage } from "../../types/dto";
+import type { CreateFileDto} from "../../types/dto";
 
 interface CreateFileFormProps {
   onCreate: (file: CreateFileDto) => void;
 }
-
-const LANGUAGES: FileLanguage[] = ["Python", "C", "Cpp", "JavaScript", "Java"];
 
 export function CreateFileForm({ onCreate }: CreateFileFormProps) {
   const [name, setName] = useState("");
