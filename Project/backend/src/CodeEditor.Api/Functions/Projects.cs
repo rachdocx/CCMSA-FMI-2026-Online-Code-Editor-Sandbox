@@ -3,10 +3,9 @@ using CodeEditor_Api.Models;
 using CodeEditor_Api.Repositories;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Azure.Cosmos;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.Logging;
-
+using CodeEditor_Api.Auth;
 namespace CodeEditor.Api;
 
 public class Projects
@@ -32,7 +31,9 @@ public class Projects
         var project = new Project
         {
             ProjectId = Guid.NewGuid().ToString(),
-            UserId = "local-test-user",
+
+            UserId = UserContext.GetUserId(req),
+
             Name = input.Name,
             CreatedAt = now,
             UpdatedAt = now
@@ -50,7 +51,7 @@ public class Projects
     {
         var id = req.RouteValues["id"]?.ToString();
         //to be replaced when we implement auth
-        var userId = "local-test-user";
+        var userId = UserContext.GetUserId(req);
 
         var project = await _projectRepository.GetByIdAsync(id, userId);
 
@@ -77,7 +78,7 @@ public class Projects
     public async Task<IActionResult> DeleteProjectById([HttpTrigger(AuthorizationLevel.Function, "delete", Route = "projects/{id}")] HttpRequest req)
     {
         var id = req.RouteValues["id"]?.ToString();
-        var userId = "local-test-user";
+        var userId = UserContext.GetUserId(req);
         
         var project = await _projectRepository.GetByIdAsync(id, userId);
 

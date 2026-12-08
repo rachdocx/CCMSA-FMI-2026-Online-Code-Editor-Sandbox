@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Azure.Cosmos;
 using Microsoft.AspNetCore.Http.HttpResults;
 using CodeEditor_Api.Models.Enums;
+using CodeEditor_Api.Auth;
 
 namespace CodeEditor_Api.Functions;
 
@@ -73,7 +74,7 @@ public class ProjectsFiles
 
 
         var id = req.RouteValues["id"]?.ToString();
-        var userId = "local-test-user";
+        var userId = UserContext.GetUserId(req);
 
         if(id is null)
         {
@@ -93,7 +94,7 @@ public class ProjectsFiles
     {
         var idProject = req.RouteValues["idProject"]?.ToString();
         var idFile = req.RouteValues["idFile"]?.ToString();
-        var userId = "local-test-user";
+        var userId = UserContext.GetUserId(req);
 
         if (idProject is null || idFile is null)
         {
@@ -131,7 +132,7 @@ public class ProjectsFiles
     {
         var idProject = req.RouteValues["idProject"]?.ToString();
         var idFile = req.RouteValues["idFile"]?.ToString();
-        var userId = "local-test-user";
+        var userId = UserContext.GetUserId(req);
 
         if (idProject is null || idFile is null)
         {
@@ -178,7 +179,7 @@ public class ProjectsFiles
     {
         var idProject = req.RouteValues["idProject"]?.ToString();
         var idFile = req.RouteValues["idFile"]?.ToString();
-        var userId = "local-test-user";
+        var userId = UserContext.GetUserId(req);
 
         if(idProject is null)
         {
