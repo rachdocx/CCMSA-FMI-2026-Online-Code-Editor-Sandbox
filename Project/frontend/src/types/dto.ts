@@ -21,7 +21,6 @@ export interface FileDto {
 
 export interface CreateFileDto{
     name: string;
-    language: FileLanguage;
 }
 
 export interface GetProjectDto{

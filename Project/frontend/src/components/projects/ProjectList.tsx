@@ -11,7 +11,7 @@ interface ProjectListProps {
 
 export function ProjectList({ projects, selectedProjectId, onSelectProject, onDeleteProject }: ProjectListProps) {
   return (
-    <Panel title="projects">
+    <Panel title="Your Projects">
       {projects.length === 0 && <p className="muted">no projects</p>}
       <ul>
         {projects.map((project) => (

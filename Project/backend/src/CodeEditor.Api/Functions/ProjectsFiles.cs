@@ -7,6 +7,7 @@ using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.Logging;
 using Microsoft.Azure.Cosmos;
 using Microsoft.AspNetCore.Http.HttpResults;
+using CodeEditor_Api.Models.Enums;
 
 namespace CodeEditor_Api.Functions;
 
@@ -16,6 +17,30 @@ public class ProjectsFiles
     private readonly ProjectRepository _projectRepository;
     private readonly FileStorageRepository _fileStorageRepository;
 
+
+    private static string ExtensionExtractor(string raw_name)
+    {
+        var dot = raw_name.LastIndexOf('.');
+        return raw_name.Substring(dot + 1);
+    }
+
+    private static FileLanguage? LanguageFromExtension(string extension)
+    {
+        switch (extension){
+            case "py":
+                return FileLanguage.Python;
+            case "c":
+                return FileLanguage.C;
+            case "cpp":
+                return FileLanguage.Cpp;
+            case "java":
+                return FileLanguage.Java;
+            case "JavaScript":
+                return FileLanguage.JavaScript;
+            default:
+                return null;
+        }
+    } 
     public ProjectsFiles(ILogger<Files> logger, ProjectRepository projectRepository, FileStorageRepository fileStorageRepository)
     {
         _logger = logger;
@@ -30,11 +55,18 @@ public class ProjectsFiles
 
         var input = await req.ReadFromJsonAsync<CreateFileDto>();
 
+        if(input is null)
+        {
+            return new BadRequestResult();
+        }
+
+        var extension = ExtensionExtractor(input.Name);
+
         var file = new Files
         {
             FileId = Guid.NewGuid().ToString(),
             Name = input.Name,
-            Language = input.Language,
+            Language = LanguageFromExtension(extension),
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -42,6 +74,11 @@ public class ProjectsFiles
 
         var id = req.RouteValues["id"]?.ToString();
         var userId = "local-test-user";
+
+        if(id is null)
+        {
+            return new BadRequestResult();
+        }
 
         var savedFiles = await _projectRepository.AddFilesAsync(id, userId, file);
         await _fileStorageRepository.UploadAsync(file, "");
@@ -57,6 +94,11 @@ public class ProjectsFiles
         var idProject = req.RouteValues["idProject"]?.ToString();
         var idFile = req.RouteValues["idFile"]?.ToString();
         var userId = "local-test-user";
+
+        if (idProject is null || idFile is null)
+        {
+            return new BadRequestResult();
+        }
 
         try{
             var file = await _projectRepository.GetFileAsync(idProject, idFile, userId);
@@ -90,6 +132,11 @@ public class ProjectsFiles
         var idProject = req.RouteValues["idProject"]?.ToString();
         var idFile = req.RouteValues["idFile"]?.ToString();
         var userId = "local-test-user";
+
+        if (idProject is null || idFile is null)
+        {
+            return new BadRequestResult();
+        }
 
         var content = await req.ReadFromJsonAsync<UpdateFileContentDto>();
 

@@ -141,7 +141,7 @@ export function EditorPage() {
         <div className="editor-pane">
           <EditorToolbar fileName={file.name} onSave={handleSave} onDelete={handleDelete} />
           <div className="editor-pane__editor">
-            <CodeEditor value={code} language={toMonacoLanguage(file.language)} onChange={setCode} />
+            <CodeEditor path={file.fileId} value={code} language={toMonacoLanguage(file.language)} onChange={setCode} />
           </div>
         </div>
       ) : (

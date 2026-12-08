@@ -7,7 +7,7 @@ public class Files
     public required String FileId {get; set;} = Guid.NewGuid().ToString();
     public required String Name {get; set;}
     public  String? BlobName {get; set;}
-    public required FileLanguage Language {get; set;}
+    public required FileLanguage? Language {get; set;}
     public DateTime CreatedAt {get; set;}
     public DateTime UpdatedAt {get; set;}
 }
