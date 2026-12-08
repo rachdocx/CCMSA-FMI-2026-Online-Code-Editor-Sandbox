@@ -35,7 +35,7 @@ public class ProjectsFiles
                 return FileLanguage.Cpp;
             case "java":
                 return FileLanguage.Java;
-            case "JavaScript":
+            case "js":
                 return FileLanguage.JavaScript;
             default:
                 return null;
