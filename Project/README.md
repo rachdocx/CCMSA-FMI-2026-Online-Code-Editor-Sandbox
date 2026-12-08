@@ -68,37 +68,66 @@ Untrusted user code is executed safely using isolated Azure Container Instances:
 
 Base URL: `https://<app-name>.azurewebsites.net/api`
 
-### Auth & User
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/auth/me` | Returns current user profile from validated Entra ID token |
 
-### Files
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/files?projectId={id}` | List file tree for a project |
-| POST | `/files` | Create a file or folder |
-| GET | `/files/{fileId}` | Read file content |
-| PUT | `/files/{fileId}` | Save/update file content |
-| DELETE | `/files/{fileId}` | Delete a file or folder |
-| POST | `/files/move` | Move or rename a file/folder |
+### Auth & User
+| Method | Endpoint | Description | Status |
+|---|---|---|---|
+| GET | `/auth/me` | Returns current user profile from validated Entra ID token | ❌ |
 
 ### Projects
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/projects` | List all user projects |
-| POST | `/projects` | Create a new project |
-| GET | `/projects/{id}` | Get project details |
-| PUT | `/projects/{id}` | Update project settings |
-| DELETE | `/projects/{id}` | Delete project and its files |
+| Method | Endpoint | Description | Status |
+|---|---|---|---|
+| GET | `/projects/user/{userId}` | List all projects of a user, with their files (becomes `GET /projects` once the user comes from the token) | ✅ |
+| POST | `/projects` | Create a new project from `{ name }` | ✅ |
+| GET | `/projects/{id}` | Get project details | ✅ |
+| PUT | `/projects/{id}` | Rename a project | ❌ |
+| DELETE | `/projects/{id}` | Delete a project and all its file blobs | ✅ |
+
+### Files
+| Method | Endpoint | Description | Status |
+|---|---|---|---|
+| POST | `/projects/{projectId}/files` | Create a file from `{ name }`; the language is detected from the extension | ✅ |
+| GET | `/projects/{projectId}/files/{fileId}` | Read file content | ✅ |
+| PUT | `/projects/{projectId}/files/{fileId}` | Save file content from `{ content }` | ✅ |
+| DELETE | `/projects/{projectId}/files/{fileId}` | Delete a file and its blob | ✅ |
+| PUT | `/projects/{projectId}/files/{fileId}/rename` | Rename a file (language re-detected from the new extension) | ❌ |
 
 ### Execution & AI
-| Method | Endpoint | Description |
+| Method | Endpoint | Description | Status |
+|---|---|---|---|
+| POST | `/execute` | Submit code for sandboxed execution | ❌ |
+| GET | `/execute/{id}` | Get status/result of an execution | ❌ |
+| GET | `/execute/history?projectId={id}` | Get execution history for a project | ❌ |
+| POST | `/ai/debug` | Send `{ code, language, error }` to GPT-4o for debug suggestions | ❌ |
+
+---
+
+## Validations
+
+
+### Projects
+| Validation | Frontend | Backend |
 |---|---|---|
-| POST | `/execute` | Submit code for sandboxed execution |
-| GET | `/execute/{id}` | Get status/result of an execution |
-| GET | `/execute/history?projectId={id}` | Get execution history for a project |
-| POST | `/ai/debug` | Send `{ code, language, error }` to GPT-4o for debug suggestions |
+| Project name is not empty | ✅ | ❌ |
+| Request body is present on create (400 otherwise) | — | ❌ |
+| Unknown project returns 404 on get / delete (currently 500) | — | ❌ |
+| Create button disabled while the request runs (prevents duplicate projects) | ❌ | — |
+| Confirmation before deleting a project | ❌ | — |
+
+### Files
+| Validation | Frontend | Backend |
+|---|---|---|
+| File name is not empty | ✅ | ❌ |
+| Request body is present on create / save (400 otherwise) | — | ✅ |
+| Route ids are present (400 otherwise) | — | ✅ |
+| Language detected from the extension (`.py` `.c` `.cpp` `.java` `.js`) | — | ✅ |
+| Unknown or missing extension is rejected with 400 (currently saved with no language) | — | ❌ |
+| Extension matching is case-insensitive (`Main.CPP`) | — | ❌ |
+| A name without a dot is not treated as an extension (`py` → Python) | — | ❌ |
+| Unknown project returns 404 on create (currently 500) | — | ❌ |
+| Unknown file returns 404 on read / save | — | ✅ |
+| Unknown file returns 404 on delete (currently 400) | — | ❌ |
+| Create button disabled while the request runs | ❌ | — |
 
 ---
 
