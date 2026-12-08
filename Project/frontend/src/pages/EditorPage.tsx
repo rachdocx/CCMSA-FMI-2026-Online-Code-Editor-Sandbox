@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { CURRENT_USER_ID } from "../config";
-import { useProjects } from "../hooks/useProjects";
-import { useFileContent } from "../hooks/useFileContent";
+import { createProject, deleteProjectById, getProjectsByUser } from "../api/projects";
+import { createFile, deleteFile, getFileContent, saveFileContent } from "../api/files";
+import type { CreateFileDto, CreateProjectDto, GetFileContentDto, GetProjectDto } from "../types/dto";
 import { AppLayout } from "../components/layout/AppLayout";
 import { CreateProjectForm } from "../components/projects/CreateProjectForm";
 import { ProjectList } from "../components/projects/ProjectList";
@@ -9,159 +10,143 @@ import { FileList } from "../components/files/FileList";
 import { CodeEditor } from "../components/editor/CodeEditor";
 import { EditorToolbar } from "../components/editor/EditorToolbar";
 import { toMonacoLanguage } from "../components/editor/monacoLanguage";
-import { deleteFile, saveFileContent } from "../api/files";
 
-interface Draft {
-  fileId: string;
-  code: string;
-}
-
-interface SaveError {
-  fileId: string;
-  message: string;
+function errorMessage(err: unknown) {
+  return err instanceof Error ? err.message : String(err);
 }
 
 export function EditorPage() {
-  const { projects, isLoading, error, create, createFile } = useProjects(CURRENT_USER_ID);
+  const [projects, setProjects] = useState<GetProjectDto[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
-  const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
-  // Unsaved edits, tied to the file they were made in.
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [savingFileId, setSavingFileId] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<SaveError | null>(null);
+  const [file, setFile] = useState<GetFileContentDto | null>(null);
+  const [code, setCode] = useState("");
+  const [error, setError] = useState<string | null>(null);
 
   const selectedProject = projects.find((p) => p.projectId === selectedProjectId);
-  const fileContent = useFileContent(selectedProjectId, selectedFileId);
 
-  // Show the local edits for this file if there are any, otherwise what the server sent.
-  const code =
-    draft && draft.fileId === selectedFileId ? draft.code : (fileContent.file?.content ?? "");
+  async function loadProjects() {
+    try {
+      setProjects(await getProjectsByUser(CURRENT_USER_ID));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
 
-  const isDirty =
-    fileContent.file !== null &&
-    draft !== null &&
-    draft.fileId === selectedFileId &&
-    draft.code !== fileContent.file.content;
-  const isSaving = savingFileId !== null && savingFileId === selectedFileId;
-  const currentSaveError = saveError && saveError.fileId === selectedFileId ? saveError.message : null;
+  useEffect(() => {
+    getProjectsByUser(CURRENT_USER_ID)
+      .then(setProjects)
+      .catch((err) => setError(errorMessage(err)));
+  }, []);
+
+  async function handleCreateProject(project: CreateProjectDto) {
+    setError(null);
+    try {
+      await createProject(project);
+      await loadProjects();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  async function handleDeleteProject(projectId: string){
+    setError(null);
+
+    try{
+      await deleteProjectById(projectId);
+      setSelectedProjectId(null);
+      setFile(null);
+      await loadProjects();
+    }catch (err){
+      setError(errorMessage(err));
+    }
+  }
+  function handleSelectProject(projectId: string) {
+    setSelectedProjectId(projectId);
+    setFile(null);
+  }
+
+  async function handleCreateFile(newFile: CreateFileDto) {
+    if (!selectedProjectId) return;
+
+    setError(null);
+    try {
+      await createFile(selectedProjectId, newFile);
+      await loadProjects();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  async function handleSelectFile(fileId: string) {
+    if (!selectedProjectId) return;
+
+    setError(null);
+    try {
+      const opened = await getFileContent(selectedProjectId, fileId);
+      setFile(opened);
+      setCode(opened.content);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
 
   async function handleSave() {
-    if (!selectedProjectId || !selectedFileId || !isDirty || isSaving) return;
+    if (!selectedProjectId || !file) return;
 
-    const fileId = selectedFileId;
-    const savedCode = code;
-    const { replace } = fileContent;
-
-    setSavingFileId(fileId);
-    setSaveError(null);
+    setError(null);
     try {
-      const saved = await saveFileContent(selectedProjectId, fileId, { content: savedCode });
-      replace(saved);
-      // Drop the draft only if nothing was typed while the save was in flight.
-      setDraft((prev) => (prev && prev.fileId === fileId && prev.code === savedCode ? null : prev));
+      await saveFileContent(selectedProjectId, file.fileId, { content: code });
     } catch (err) {
-      setSaveError({ fileId, message: err instanceof Error ? err.message : String(err) });
-    } finally {
-      setSavingFileId((prev) => (prev === fileId ? null : prev));
+      setError(errorMessage(err));
     }
   }
 
-  async function handleDelete(){
-    if(!selectedProjectId)
-      return;
-    if(!selectedFileId)
-      return;
+  async function handleDelete() {
+    if (!selectedProjectId || !file) return;
 
-    const fileId = selectedFileId;
-    const projectId = selectedProjectId;
-    try{
-      await deleteFile(projectId, fileId);
-    }catch (err){
-      setSaveError({ fileId, message: err instanceof Error ? err.message : String(err) });
-    }finally{
-      setSelectedFileId(null);
-      setSelectedProjectId(null);
+    setError(null);
+    try {
+      await deleteFile(selectedProjectId, file.fileId);
+      setFile(null);
+      await loadProjects();
+    } catch (err) {
+      setError(errorMessage(err));
     }
-
-  }
-  // Ctrl+S / Cmd+S saves instead of opening the browser's "save page" dialog.
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-        event.preventDefault();
-        void handleSave();
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  });
-
-  function handleSelectProject(projectId: string) {
-    if (projectId === selectedProjectId) return;
-    setSelectedProjectId(projectId);
-    setSelectedFileId(null);
-    setDraft(null);
-  }
-
-  function handleSelectFile(fileId: string) {
-    if (fileId === selectedFileId) return;
-    setSelectedFileId(fileId);
-    setDraft(null);
-  }
-
-  function handleCodeChange(next: string) {
-    if (selectedFileId) setDraft({ fileId: selectedFileId, code: next });
   }
 
   const sidebar = (
     <>
-      <CreateProjectForm onCreate={create} />
+      {error && <p className="error">{error}</p>}
+      <CreateProjectForm onCreate={handleCreateProject} />
       <ProjectList
         projects={projects}
-        isLoading={isLoading}
-        error={error}
         selectedProjectId={selectedProjectId}
         onSelectProject={handleSelectProject}
+        onDeleteProject={handleDeleteProject}
       />
       {selectedProject && (
         <FileList
           project={selectedProject}
-          selectedFileId={selectedFileId}
+          selectedFileId={file?.fileId ?? null}
           onSelectFile={handleSelectFile}
-          onCreateFile={(file) => createFile(selectedProject.projectId, file)}
+          onCreateFile={handleCreateFile}
         />
       )}
     </>
   );
 
-  let main;
-  if (!selectedFileId) {
-    main = <p className="muted">select a file to open it</p>;
-  } else if (fileContent.isLoading) {
-    main = <p className="muted">loading…</p>;
-  } else if (fileContent.error) {
-    main = <p className="error">{fileContent.error}</p>;
-  } else {
-    main = (
-      <div className="editor-pane">
-        <EditorToolbar
-          fileName={fileContent.file?.name ?? ""}
-          isDirty={isDirty}
-          isSaving={isSaving}
-          error={currentSaveError}
-          onSave={() => void handleSave()}
-          onDelete={() => void handleDelete()}
-        />
-        <div className="editor-pane__editor">
-          <CodeEditor
-            value={code}
-            language={toMonacoLanguage(fileContent.file?.language)}
-            onChange={handleCodeChange}
-          />
+  return (
+    <AppLayout sidebar={sidebar}>
+      {file ? (
+        <div className="editor-pane">
+          <EditorToolbar fileName={file.name} onSave={handleSave} onDelete={handleDelete} />
+          <div className="editor-pane__editor">
+            <CodeEditor value={code} language={toMonacoLanguage(file.language)} onChange={setCode} />
+          </div>
         </div>
-      </div>
-    );
-  }
-
-  return <AppLayout sidebar={sidebar}>{main}</AppLayout>;
+      ) : (
+        <p className="muted">select a file to open it</p>
+      )}
+    </AppLayout>
+  );
 }

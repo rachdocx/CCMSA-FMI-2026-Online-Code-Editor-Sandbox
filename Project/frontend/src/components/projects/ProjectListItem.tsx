@@ -4,9 +4,10 @@ interface ProjectListItemProps {
   project: GetProjectDto;
   isSelected: boolean;
   onSelect: (projectId: string) => void;
+  onDelete: (projectId: string) => void;
 }
 
-export function ProjectListItem({ project, isSelected, onSelect }: ProjectListItemProps) {
+export function ProjectListItem({ project, isSelected, onSelect, onDelete }: ProjectListItemProps) {
   return (
     <li>
       <button
@@ -17,6 +18,9 @@ export function ProjectListItem({ project, isSelected, onSelect }: ProjectListIt
       >
         {project.name}
       </button>
+      {
+        isSelected && (<button size-="small" onClick={() => onDelete(project.projectId)}> delete</button>)
+      }
     </li>
   );
 }
