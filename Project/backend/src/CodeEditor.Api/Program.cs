@@ -8,9 +8,38 @@ using CodeEditor_Api.Repositories;
 using Microsoft.Azure.Cosmos;
 using Azure.Storage.Blobs;
 
+// handling the token parsed from the frontend
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+using Microsoft.IdentityModel.Validators;
 var builder = FunctionsApplication.CreateBuilder(args);
 
 builder.ConfigureFunctionsWebApplication();
+
+var audience = builder.Configuration["Entra:Audience"];
+if (string.IsNullOrWhiteSpace(audience))
+{
+    throw new InvalidOperationException("Entra:Audience must be configured.");
+}
+
+const string authority = "https://login.microsoftonline.com/common/v2.0";
+var issuerValidator = AadIssuerValidator.GetAadIssuerValidator(authority);
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
+    {
+        options.Authority = authority;
+        options.MapInboundClaims = false;
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            IssuerValidator = issuerValidator.Validate,
+            ValidateAudience = true,
+            ValidAudience = audience,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            RequireSignedTokens = true
+        };
+    });
 
 // Cosmos Db Endpoint and Key configuration
 var endpoint = builder.Configuration["CosmosDb:Endpoint"];
