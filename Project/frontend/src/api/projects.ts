@@ -5,8 +5,8 @@ export function createProject(project: CreateProjectDto) {
   return apiRequest<GetProjectDto>("POST", "/projects", project);
 }
 
-export function getProjectsByUser(userId: string) {
-  return apiRequest<GetProjectDto[]>("GET", `/projects/user/${userId}`);
+export function getProjectsByUser() {
+  return apiRequest<GetProjectDto[]>("GET", `/projects`);
 }
 
 export function getProjectById(projectId: string) {

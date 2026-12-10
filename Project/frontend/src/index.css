@@ -8,6 +8,10 @@
 @import "@webtui/css/components/typography.css";
 @import "@webtui/theme-catppuccin";
 
+* {
+  word-break: normal;
+}
+
 html, body, #root {
   height: 100%;
   margin: 0;
@@ -52,4 +56,114 @@ html, body, #root {
 .editor-pane__editor {
   flex: 1;
   min-height: 0;
+}
+
+.landing {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.landing__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem clamp(1rem, 5vw, 4rem);
+  border-bottom: 1px solid var(--foreground2, #555);
+}
+
+.landing__brand {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.landing__header-note,
+.landing__eyebrow {
+  opacity: 0.65;
+  font-size: 0.85rem;
+  letter-spacing: 0.08em;
+}
+
+.landing__hero {
+  width: min(1100px, calc(100% - 3rem));
+  flex: 1;
+  margin: 0 auto;
+  padding: clamp(3rem, 8vh, 6rem) 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 0.9fr);
+  align-items: center;
+  gap: clamp(2rem, 6vw, 5rem);
+}
+
+.landing__copy h1 {
+  max-width: 12ch;
+  margin: 0.5rem 0 1rem;
+  font-size: clamp(2.5rem, 6vw, 4.5rem);
+  line-height: 1.05;
+}
+
+.landing__description {
+  max-width: 48ch;
+  margin-bottom: 1.5rem;
+  opacity: 0.8;
+}
+
+.landing__hint {
+  font-size: 0.9rem;
+  opacity: 0.65;
+}
+
+.landing__preview {
+  overflow: hidden;
+  border: 1px solid var(--foreground2, #555);
+  border-radius: 0.5rem;
+  background: rgb(0 0 0 / 12%);
+}
+
+.landing__preview-bar {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--foreground2, #555);
+}
+
+.landing__preview pre {
+  margin: 0;
+  padding: 1.5rem;
+  overflow-x: auto;
+  line-height: 1.7;
+}
+
+.landing__features {
+  width: min(1100px, calc(100% - 3rem));
+  margin: 0 auto 3rem;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.landing__features article {
+  padding: 1rem;
+  border: 1px solid var(--foreground2, #555);
+  border-radius: 0.5rem;
+}
+
+.landing__features h2 {
+  margin-top: 0;
+  font-size: 1rem;
+}
+
+.landing__features p {
+  margin-bottom: 0;
+  opacity: 0.7;
+}
+
+@media (max-width: 700px) {
+  .landing__hero {
+    grid-template-columns: 1fr;
+  }
+
+  .landing__features {
+    grid-template-columns: 1fr;
+  }
 }

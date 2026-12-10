@@ -10,6 +10,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@azure/msal-browser": "^5.31.1",
+    "@azure/msal-react": "^5.9.0",
     "@monaco-editor/react": "^4.7.0",
     "@webtui/css": "^0.1.10",
     "@webtui/theme-catppuccin": "^0.0.5",

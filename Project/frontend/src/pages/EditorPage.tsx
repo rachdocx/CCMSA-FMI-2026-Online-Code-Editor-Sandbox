@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { CURRENT_USER_ID } from "../config";
 import { createProject, deleteProjectById, getProjectsByUser } from "../api/projects";
 import { createFile, deleteFile, getFileContent, saveFileContent } from "../api/files";
 import type { CreateFileDto, CreateProjectDto, GetFileContentDto, GetProjectDto } from "../types/dto";
@@ -10,6 +9,8 @@ import { FileList } from "../components/files/FileList";
 import { CodeEditor } from "../components/editor/CodeEditor";
 import { EditorToolbar } from "../components/editor/EditorToolbar";
 import { toMonacoLanguage } from "../components/editor/monacoLanguage";
+
+import { useMsal } from "@azure/msal-react";
 
 function errorMessage(err: unknown) {
   return err instanceof Error ? err.message : String(err);
@@ -24,18 +25,36 @@ export function EditorPage() {
 
   const selectedProject = projects.find((p) => p.projectId === selectedProjectId);
 
+  //the account the user is logged in with
+  const { instance, accounts } = useMsal();
+  const account = accounts[0];
+
+  //handler for the login
+  async function handleLogout() {
+
+    if (!account) 
+      return;
+
+    setError(null);
+    try {
+      //we clear the recived token and redirect the user to the landing page
+      await instance.clearCache({ account });
+      window.location.replace(window.location.origin);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
   async function loadProjects() {
     try {
-      setProjects(await getProjectsByUser(CURRENT_USER_ID));
+      setProjects(await getProjectsByUser());
     } catch (err) {
       setError(errorMessage(err));
     }
   }
 
   useEffect(() => {
-    getProjectsByUser(CURRENT_USER_ID)
-      .then(setProjects)
-      .catch((err) => setError(errorMessage(err)));
+    getProjectsByUser().then(setProjects).catch((err) => setError(errorMessage(err)));
   }, []);
 
   async function handleCreateProject(project: CreateProjectDto) {
@@ -116,6 +135,16 @@ export function EditorPage() {
 
   const sidebar = (
     <>
+    {account && (
+      <div>
+        <p>{account.username}</p>
+        <button type="button" size-="small" onClick={() => void handleLogout()}>
+          Log out
+        </button>
+      </div>
+      )
+    }
+    
       {error && <p className="error">{error}</p>}
       <CreateProjectForm onCreate={handleCreateProject} />
       <ProjectList

@@ -22,7 +22,7 @@ public class Projects
     }
 
     [Function("CreateProject")]
-    public async Task<IActionResult> CreateProject([HttpTrigger(AuthorizationLevel.Function,"post",Route = "projects")] HttpRequest req)
+    public async Task<IActionResult> CreateProject([HttpTrigger(AuthorizationLevel.Anonymous,"post",Route = "projects")] HttpRequest req)
     {
         var now = DateTime.UtcNow;
 
@@ -47,7 +47,7 @@ public class Projects
     }
 
     [Function("GetProjectById")]
-    public async Task<IActionResult> GetProjectById([HttpTrigger(AuthorizationLevel.Function,"get",Route = "projects/{id}")] HttpRequest req)
+    public async Task<IActionResult> GetProjectById([HttpTrigger(AuthorizationLevel.Anonymous,"get",Route = "projects/{id}")] HttpRequest req)
     {
         var id = req.RouteValues["id"]?.ToString();
         //to be replaced when we implement auth
@@ -59,9 +59,9 @@ public class Projects
     }
 
     [Function("GetProjectByUser")]
-    public async Task<IActionResult> GetProjectsByUser([HttpTrigger(AuthorizationLevel.Function,"get",Route = "projects/user/{userId}")] HttpRequest req)
+    public async Task<IActionResult> GetProjectsByUser([HttpTrigger(AuthorizationLevel.Anonymous,"get",Route = "projects")] HttpRequest req)
     {
-        var userId = req.RouteValues["userId"]?.ToString();
+        var userId = UserContext.GetUserId(req);
 
         var projects = await _projectRepository.GetProjectByUserAsync(userId);
 
@@ -75,7 +75,7 @@ public class Projects
     }
 
     [Function("DeleteProjectById")]
-    public async Task<IActionResult> DeleteProjectById([HttpTrigger(AuthorizationLevel.Function, "delete", Route = "projects/{id}")] HttpRequest req)
+    public async Task<IActionResult> DeleteProjectById([HttpTrigger(AuthorizationLevel.Anonymous, "delete", Route = "projects/{id}")] HttpRequest req)
     {
         var id = req.RouteValues["id"]?.ToString();
         var userId = UserContext.GetUserId(req);

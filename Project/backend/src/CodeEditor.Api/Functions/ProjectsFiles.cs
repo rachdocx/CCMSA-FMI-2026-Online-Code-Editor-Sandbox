@@ -50,7 +50,7 @@ public class ProjectsFiles
     }
 
     [Function("CreateFile")]
-    public async Task<IActionResult> CreateFile([HttpTrigger(AuthorizationLevel.Function, "post", Route ="projects/{id}/files")] HttpRequest req)
+    public async Task<IActionResult> CreateFile([HttpTrigger(AuthorizationLevel.Anonymous, "post", Route ="projects/{id}/files")] HttpRequest req)
     {
         var now = DateTime.UtcNow;
 
@@ -90,7 +90,7 @@ public class ProjectsFiles
     }
 
     [Function("GetFileContent")]
-    public async Task<IActionResult> GetFileContent([HttpTrigger(AuthorizationLevel.Function, "get", Route ="projects/{idProject}/files/{idFile}")] HttpRequest req)
+    public async Task<IActionResult> GetFileContent([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route ="projects/{idProject}/files/{idFile}")] HttpRequest req)
     {
         var idProject = req.RouteValues["idProject"]?.ToString();
         var idFile = req.RouteValues["idFile"]?.ToString();
@@ -128,7 +128,7 @@ public class ProjectsFiles
     }
 
     [Function("UpdateFileContent")]
-    public async Task<IActionResult> UpdateFileContent([HttpTrigger(AuthorizationLevel.Function, "put", Route = "projects/{idProject}/files/{idFile}")] HttpRequest req)
+    public async Task<IActionResult> UpdateFileContent([HttpTrigger(AuthorizationLevel.Anonymous, "put", Route = "projects/{idProject}/files/{idFile}")] HttpRequest req)
     {
         var idProject = req.RouteValues["idProject"]?.ToString();
         var idFile = req.RouteValues["idFile"]?.ToString();
@@ -175,7 +175,7 @@ public class ProjectsFiles
     }
 
     [Function("DeleteFile")]
-    public async Task<IActionResult> DeleteFile([HttpTrigger(AuthorizationLevel.Function, "delete", Route = "projects/{idProject}/files/{idFile}")] HttpRequest req)
+    public async Task<IActionResult> DeleteFile([HttpTrigger(AuthorizationLevel.Anonymous, "delete", Route = "projects/{idProject}/files/{idFile}")] HttpRequest req)
     {
         var idProject = req.RouteValues["idProject"]?.ToString();
         var idFile = req.RouteValues["idFile"]?.ToString();

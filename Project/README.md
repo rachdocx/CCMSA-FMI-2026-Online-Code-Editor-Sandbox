@@ -77,7 +77,7 @@ Base URL: `https://<app-name>.azurewebsites.net/api`
 ### Projects
 | Method | Endpoint | Description | Status |
 |---|---|---|---|
-| GET | `/projects/user/{userId}` | List all projects of a user, with their files (becomes `GET /projects` once the user comes from the token) | ✅ |
+| GET | `/projects` | List the current user's projects, with their files | ✅ |
 | POST | `/projects` | Create a new project from `{ name }` | ✅ |
 | GET | `/projects/{id}` | Get project details | ✅ |
 | PUT | `/projects/{id}` | Rename a project | ❌ |
