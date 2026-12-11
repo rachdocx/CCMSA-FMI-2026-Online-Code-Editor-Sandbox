@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.Logging;
 using Microsoft.Azure.Cosmos;
-using Microsoft.AspNetCore.Http.HttpResults;
 using CodeEditor_Api.Models.Enums;
 using CodeEditor_Api.Auth;
 

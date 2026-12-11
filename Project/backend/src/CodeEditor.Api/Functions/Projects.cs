@@ -28,12 +28,15 @@ public class Projects
 
         var input = await req.ReadFromJsonAsync<CreateProjectDto>();
         
+        if(input is null)
+        {
+            return new BadRequestResult();
+        }
+        
         var project = new Project
         {
             ProjectId = Guid.NewGuid().ToString(),
-
             UserId = UserContext.GetUserId(req),
-
             Name = input.Name,
             CreatedAt = now,
             UpdatedAt = now

@@ -12,6 +12,9 @@ using Azure.Storage.Blobs;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.IdentityModel.Validators;
+
+using CodeEditor_Api.Auth;
+
 var builder = FunctionsApplication.CreateBuilder(args);
 
 builder.ConfigureFunctionsWebApplication();
@@ -22,7 +25,7 @@ if (string.IsNullOrWhiteSpace(audience))
     throw new InvalidOperationException("Entra:Audience must be configured.");
 }
 
-const string authority = "https://login.microsoftonline.com/common/v2.0";
+const string authority = "https://login.microsoftonline.com/consumers/v2.0";
 var issuerValidator = AadIssuerValidator.GetAadIssuerValidator(authority);
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
@@ -80,6 +83,8 @@ builder.Services.AddSingleton<ProjectRepository>();
 
 builder.Services.AddSingleton(blobContainer);
 builder.Services.AddSingleton<FileStorageRepository>();
+
+builder.UseMiddleware<JwtAuthMiddleware>();
 
 if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("APPLICATIONINSIGHTS_CONNECTION_STRING")))
 {
