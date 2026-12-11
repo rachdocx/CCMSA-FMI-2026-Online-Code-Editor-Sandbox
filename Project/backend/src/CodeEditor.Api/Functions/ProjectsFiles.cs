@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Azure.Cosmos;
 using CodeEditor_Api.Models.Enums;
 using CodeEditor_Api.Auth;
+using System.Net;
 
 namespace CodeEditor_Api.Functions;
 
@@ -49,7 +50,7 @@ public class ProjectsFiles
     }
 
     [Function("CreateFile")]
-    public async Task<IActionResult> CreateFile([HttpTrigger(AuthorizationLevel.Anonymous, "post", Route ="projects/{id}/files")] HttpRequest req)
+    public async Task<IActionResult> CreateFile([HttpTrigger(AuthorizationLevel.Anonymous, "post", Route ="projects/{idProject}/files")] HttpRequest req)
     {
         var now = DateTime.UtcNow;
 
@@ -72,20 +73,26 @@ public class ProjectsFiles
         };
 
 
-        var id = req.RouteValues["id"]?.ToString();
+        var idProject = req.RouteValues["idProject"]?.ToString();
         var userId = UserContext.GetUserId(req);
 
-        if(id is null)
+        if(idProject is null)
         {
             return new BadRequestResult();
         }
+        try
+        {
+            var savedFiles = await _projectRepository.AddFilesAsync(idProject, userId, file);
+            await _fileStorageRepository.UploadAsync(file, "");
 
-        var savedFiles = await _projectRepository.AddFilesAsync(id, userId, file);
-        await _fileStorageRepository.UploadAsync(file, "");
+            _logger.LogInformation("Created File {fileId}", file.FileId);
 
-        _logger.LogInformation("Created File {fileId}", file.FileId);
+            return new OkObjectResult(GetProjectDto.FromModel(savedFiles));
+        }catch(CosmosException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            return new NotFoundResult();
+        }
 
-        return new OkObjectResult(GetProjectDto.FromModel(savedFiles));
     }
 
     [Function("GetFileContent")]

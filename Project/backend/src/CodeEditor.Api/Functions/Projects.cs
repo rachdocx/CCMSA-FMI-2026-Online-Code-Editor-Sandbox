@@ -6,8 +6,9 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.Logging;
 using CodeEditor_Api.Auth;
+using Microsoft.Azure.Cosmos;
+using System.Net;
 namespace CodeEditor.Api;
-
 public class Projects
 {
     private readonly ILogger<Projects> _logger;
@@ -32,7 +33,7 @@ public class Projects
         {
             return new BadRequestResult();
         }
-        
+
         var project = new Project
         {
             ProjectId = Guid.NewGuid().ToString(),
@@ -50,15 +51,26 @@ public class Projects
     }
 
     [Function("GetProjectById")]
-    public async Task<IActionResult> GetProjectById([HttpTrigger(AuthorizationLevel.Anonymous,"get",Route = "projects/{id}")] HttpRequest req)
+    public async Task<IActionResult> GetProjectById([HttpTrigger(AuthorizationLevel.Anonymous,"get",Route = "projects/{idProject}")] HttpRequest req)
     {
-        var id = req.RouteValues["id"]?.ToString();
-        //to be replaced when we implement auth
+        var idProject = req.RouteValues["idProject"]?.ToString();
+
+        if(idProject is null)
+        {
+            return new BadRequestResult();
+        }
+
         var userId = UserContext.GetUserId(req);
 
-        var project = await _projectRepository.GetByIdAsync(id, userId);
+        try
+        {
+            var project = await _projectRepository.GetByIdAsync(idProject, userId);
+            return new OkObjectResult(GetProjectDto.FromModel(project));
 
-        return new OkObjectResult(GetProjectDto.FromModel(project));
+        }catch(CosmosException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            return new NotFoundResult();
+        }
     }
 
     [Function("GetProjectByUser")]
@@ -78,21 +90,35 @@ public class Projects
     }
 
     [Function("DeleteProjectById")]
-    public async Task<IActionResult> DeleteProjectById([HttpTrigger(AuthorizationLevel.Anonymous, "delete", Route = "projects/{id}")] HttpRequest req)
+    public async Task<IActionResult> DeleteProjectById([HttpTrigger(AuthorizationLevel.Anonymous, "delete", Route = "projects/{idProject}")] HttpRequest req)
     {
-        var id = req.RouteValues["id"]?.ToString();
-        var userId = UserContext.GetUserId(req);
-        
-        var project = await _projectRepository.GetByIdAsync(id, userId);
+        var idProject = req.RouteValues["idProject"]?.ToString();
 
-        foreach(Files file in project.Files)
+        if(idProject is null)
         {
-            if(file.BlobName is not null)
-            {
-                await _fileStorageRepository.DeleteAsync(file);
-            }
+            return new BadRequestResult();
         }
-        await _projectRepository.DeleteById(id, userId);
+
+        var userId = UserContext.GetUserId(req);
+
+        try
+        {        
+            var project = await _projectRepository.GetByIdAsync(idProject, userId);
+
+            //TODO: this could fail, this is operation is not atomic by design
+            foreach(Files file in project.Files)
+            {
+                if(file.BlobName is not null)
+                {
+                    await _fileStorageRepository.DeleteAsync(file);
+                }
+            }
+
+            await _projectRepository.DeleteById(idProject, userId);
+        }catch(CosmosException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            return new NotFoundResult();
+        }
 
         return new NoContentResult();
     }
