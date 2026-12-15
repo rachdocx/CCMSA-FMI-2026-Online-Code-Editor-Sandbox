@@ -2,24 +2,31 @@ import { useState, type FormEvent } from "react";
 import type { CreateProjectDto } from "../../types/dto";
 
 interface CreateProjectFormProps {
-  onCreate: (project: CreateProjectDto) => void;
+  onCreate: (project: CreateProjectDto) => Promise<void>;
 }
 
 export function CreateProjectForm({ onCreate }: CreateProjectFormProps) {
   const [name, setName] = useState("");
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!name.trim()) return;
+  const [creating, setCreating] = useState(false);
 
-    onCreate({ name: name.trim() });
-    setName("");
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (creating || !name.trim()) return;
+
+    setCreating(true);
+    try {
+      await onCreate({ name: name.trim() });
+      setName("");
+    } finally {
+      setCreating(false);
+    }
   }
 
   return (
     <form className="create-project-form" onSubmit={handleSubmit}>
-      <input placeholder="new project name" value={name} onChange={(e) => setName(e.target.value)} />
-      <button type="submit" size-="small">
+      <input disabled={creating} placeholder="new project name" value={name} onChange={(e) => setName(e.target.value)} />
+      <button disabled={creating} type="submit" size-="small">
         create
       </button>
     </form>

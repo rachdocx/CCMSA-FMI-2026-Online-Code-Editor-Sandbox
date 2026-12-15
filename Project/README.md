@@ -30,7 +30,7 @@ Code execution runs in isolated cloud containers so users don't need local compi
 
 ## Architecture Overview
 
-![Architecture Diagram](architecture.drawio.png)
+![Architecture Diagram](Assets/architecture.drawio.png)
 
 ### Azure Service
 
@@ -50,6 +50,8 @@ Code execution runs in isolated cloud containers so users don't need local compi
 ---
 
 ## Code Execution & Sandboxing
+
+![Networking Diagram](Assets/networking.drawio.png)
 
 Untrusted user code is executed safely using isolated Azure Container Instances:
 

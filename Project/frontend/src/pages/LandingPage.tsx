@@ -28,7 +28,7 @@ export function LandingPage() {
         </div>
         
         <Editor
-          height="280px"
+          height="230px"
           path="landing-preview.py"
           defaultLanguage="cpp"
           defaultValue={'#include <iostream> \nusing namespace std;\nint main(){\n    cout << "Hello World!"\n    return 0;\n}'}
@@ -36,7 +36,7 @@ export function LandingPage() {
           options={{
             minimap: { enabled: false },
             scrollBeyondLastLine: false,
-            fontSize: 16,
+            fontSize: 14,
             automaticLayout: true,
           }}
         />

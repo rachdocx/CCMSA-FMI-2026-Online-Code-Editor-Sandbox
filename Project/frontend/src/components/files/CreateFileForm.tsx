@@ -2,24 +2,31 @@ import { useState, type FormEvent } from "react";
 import type { CreateFileDto} from "../../types/dto";
 
 interface CreateFileFormProps {
-  onCreate: (file: CreateFileDto) => void;
+  onCreate: (file: CreateFileDto) => Promise<void>;
 }
 
 export function CreateFileForm({ onCreate }: CreateFileFormProps) {
   const [name, setName] = useState("");
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!name.trim()) return;
+  const [creating, setCreating] = useState(false);
 
-    onCreate({ name: name.trim()});
-    setName("");
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (creating || !name.trim()) return;
+
+    setCreating(true);
+    try {
+      await onCreate({ name: name.trim() });
+      setName("");
+    } finally {
+      setCreating(false);
+    }
   }
 
   return (
     <form className="create-file-form" onSubmit={handleSubmit}>
-      <input placeholder="new file name" value={name} onChange={(e) => setName(e.target.value)} />
-      <button type="submit" size-="small"> create file </button>
+      <input disabled={creating} placeholder="new file name" value={name} onChange={(e) => setName(e.target.value)} />
+      <button disabled={creating} type="submit" size-="small"> create file </button>
     </form>
   );
 }

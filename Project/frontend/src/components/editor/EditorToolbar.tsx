@@ -1,18 +1,31 @@
 interface EditorToolbarProps {
   fileName: string;
+  isRunning: boolean;
+  isBusy: boolean;
   onSave: () => void;
   onDelete: () => void;
+  onRun: () => void;
 }
 
-export function EditorToolbar({ fileName, onSave, onDelete }: EditorToolbarProps) {
+export function EditorToolbar({
+  fileName,
+  isRunning,
+  isBusy,
+  onSave,
+  onDelete,
+  onRun,
+}: EditorToolbarProps) {
   return (
     <div className="editor-toolbar">
       <span className="editor-toolbar__name">{fileName}</span>
-      <button size-="small" onClick={onDelete}>
+      <button type="button" size-="small" disabled={isBusy} onClick={onDelete}>
         delete
       </button>
-      <button size-="small" onClick={onSave}>
+      <button type="button" size-="small" disabled={isBusy} onClick={onSave}>
         save
+      </button>
+      <button type="button" size-="small" disabled={isBusy} onClick={onRun}>
+        {isRunning ? "Running…" : "Run"}
       </button>
     </div>
   );

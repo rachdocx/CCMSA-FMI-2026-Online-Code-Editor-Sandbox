@@ -1,5 +1,3 @@
-using System.ComponentModel.DataAnnotations;
-using System.Net.Http.Headers;
 using CodeEditor_Api.Models;
 using Microsoft.Azure.Cosmos;
 
@@ -38,24 +36,26 @@ public class ProjectRepository
     // Returns all of the projects of a specific user
     public async Task<IReadOnlyList<Project>> GetProjectByUserAsync(string userId)
     {
-        var query = _container.GetItemQueryIterator<Project>(
-            new QueryDefinition("SELECT * FROM c WHERE c.UserId = @userId").WithParameter("@userId", userId), 
-            requestOptions: new QueryRequestOptions
-            {
-                PartitionKey = new PartitionKey(userId)
-            }
-        );
+        using var query = _container.GetItemQueryIterator<Project>(
+            new QueryDefinition("SELECT * FROM c"),
+            requestOptions: new QueryRequestOptions { PartitionKey = new PartitionKey(userId) });
 
-        var page = await query.ReadNextAsync();
-        return page.ToList();
+        var projects = new List<Project>();
+        while (query.HasMoreResults)
+        {
+            var page = await query.ReadNextAsync();
+            projects.AddRange(page);
+        }
+        return projects;
     }
 
-    // Deletes a project by id if it's owned by a specific user
-    public async Task DeleteById(string id, string userId)
-    {   
-        await _container.DeleteItemAsync<Project>(id, new PartitionKey(userId));
-
-        //TODO: implement recursive delte in the blob storage
+    public async Task<Project> DeleteById(string id, string userId)
+    {
+        var key = new PartitionKey(userId);
+        var project = await _container.ReadItemAsync<Project>(id, key);
+        await _container.DeleteItemAsync<Project>(id, key,
+            new ItemRequestOptions { IfMatchEtag = project.ETag });
+        return project.Resource;
     }
 
     // FILES BUSINESS LOGIC:
@@ -72,7 +72,8 @@ public class ProjectRepository
 
         project.UpdatedAt = DateTime.UtcNow;
 
-        var updated = await _container.ReplaceItemAsync(project, id, new PartitionKey(userId));
+        var updated = await _container.ReplaceItemAsync(project, id, new PartitionKey(userId),
+            new ItemRequestOptions { IfMatchEtag = response.ETag });
 
         return updated.Resource;
     }
@@ -81,42 +82,21 @@ public class ProjectRepository
     {
         var project = await this.GetByIdAsync(idProject, userId);
 
-        foreach(Files file in project.Files)
-        {
-            if(idFile == file.FileId)
-            {
-                return file;
-            }
-        }
-
-        return null;
+        return project.Files.FirstOrDefault(file => file.FileId == idFile);
     }
 
-    public async Task<Project?> DeleteFilesAsync(string idProject, Files file, string userId)
+    public async Task<Files?> DeleteFileAsync(string projectId, string fileId, string userId)
     {
-        var response = await _container.ReadItemAsync<Project>(idProject, new PartitionKey(userId));
-
+        var key = new PartitionKey(userId);
+        var response = await _container.ReadItemAsync<Project>(projectId, key);
         var project = response.Resource;
-        
-        Files? removed = null;
-        for(int i = 0; i < project.Files.Count; i++)
-        {
-            if(project.Files[i].FileId == file.FileId)
-            {
-                removed = project.Files[i];
-                project.Files.RemoveAt(i);
-                break;
-            }
-        }
+        var file = project.Files.FirstOrDefault(file => file.FileId == fileId);
+        if (file is null) return null;
 
-        if(removed is null)
-        {
-            return null;
-        }
-        
+        project.Files.Remove(file);
         project.UpdatedAt = DateTime.UtcNow;
-
-        var updated = await _container.ReplaceItemAsync(project, idProject, new PartitionKey(userId));
-        return updated.Resource;
+        await _container.ReplaceItemAsync(project, projectId, key,
+            new ItemRequestOptions { IfMatchEtag = response.ETag });
+        return file;
     }
 }

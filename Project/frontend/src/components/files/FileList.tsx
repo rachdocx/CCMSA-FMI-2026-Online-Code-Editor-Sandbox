@@ -7,7 +7,7 @@ interface FileListProps {
   project: GetProjectDto;
   selectedFileId: string | null;
   onSelectFile: (fileId: string) => void;
-  onCreateFile: (file: CreateFileDto) => void;
+  onCreateFile: (file: CreateFileDto) => Promise<void>;
 }
 
 export function FileList({ project, selectedFileId, onSelectFile, onCreateFile }: FileListProps) {

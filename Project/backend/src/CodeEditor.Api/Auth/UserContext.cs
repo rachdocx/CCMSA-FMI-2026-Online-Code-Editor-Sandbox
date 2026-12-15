@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 
 namespace CodeEditor_Api.Auth;
@@ -9,7 +10,7 @@ public static class UserContext
     {
         var user = req.HttpContext.User;
 
-        if(user.Identity.IsAuthenticated != true)
+        if(user.Identity?.IsAuthenticated != true)
         {
             throw new UnauthorizedAccessException("User is not authenticated!");
         }

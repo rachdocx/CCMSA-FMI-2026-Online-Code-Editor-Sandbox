@@ -25,5 +25,9 @@ export async function apiRequest<T>(method: string, path: string, body?: unknown
     throw new Error(`${response.status}: ${errorText}`);
   }
 
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
   return response.json();
 }

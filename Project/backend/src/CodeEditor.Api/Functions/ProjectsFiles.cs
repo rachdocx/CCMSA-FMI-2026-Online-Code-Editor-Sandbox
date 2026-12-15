@@ -1,6 +1,7 @@
 using CodeEditor_Api.DTOs;
 using CodeEditor_Api.Models;
 using CodeEditor_Api.Repositories;
+
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Functions.Worker;
@@ -19,29 +20,19 @@ public class ProjectsFiles
     private readonly FileStorageRepository _fileStorageRepository;
 
 
-    private static string ExtensionExtractor(string raw_name)
+    private static FileLanguage? GetLanguage(string name)
     {
-        var dot = raw_name.LastIndexOf('.');
-        return raw_name.Substring(dot + 1);
+        return Path.GetExtension(name).ToLowerInvariant() switch
+        {
+            ".py" => FileLanguage.Python,
+            ".c" => FileLanguage.C,
+            ".cpp" => FileLanguage.Cpp,
+            ".java" => FileLanguage.Java,
+            ".js" => FileLanguage.JavaScript,
+            _ => null
+        };
     }
 
-    private static FileLanguage? LanguageFromExtension(string extension)
-    {
-        switch (extension){
-            case "py":
-                return FileLanguage.Python;
-            case "c":
-                return FileLanguage.C;
-            case "cpp":
-                return FileLanguage.Cpp;
-            case "java":
-                return FileLanguage.Java;
-            case "js":
-                return FileLanguage.JavaScript;
-            default:
-                return null;
-        }
-    } 
     public ProjectsFiles(ILogger<Files> logger, ProjectRepository projectRepository, FileStorageRepository fileStorageRepository)
     {
         _logger = logger;
@@ -56,18 +47,23 @@ public class ProjectsFiles
 
         var input = await req.ReadFromJsonAsync<CreateFileDto>();
 
-        if(input is null)
+        if (string.IsNullOrWhiteSpace(input?.Name))
         {
             return new BadRequestResult();
         }
 
-        var extension = ExtensionExtractor(input.Name);
+        var name = input.Name.Trim();
+        var language = GetLanguage(name);
+        if (language is null)
+        {
+            return new BadRequestObjectResult("Use a .py, .c, .cpp, .java or .js file.");
+        }
 
         var file = new Files
         {
             FileId = Guid.NewGuid().ToString(),
-            Name = input.Name,
-            Language = LanguageFromExtension(extension),
+            Name = name,
+            Language = language,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -88,7 +84,12 @@ public class ProjectsFiles
             _logger.LogInformation("Created File {fileId}", file.FileId);
 
             return new OkObjectResult(GetProjectDto.FromModel(savedFiles));
-        }catch(CosmosException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        }
+        catch (CosmosException ex) when (ex.StatusCode == HttpStatusCode.PreconditionFailed)
+        {
+            return new ConflictObjectResult("The project changed. Refresh and try again.");
+        }
+        catch (CosmosException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
         {
             return new NotFoundResult();
         }
@@ -147,7 +148,7 @@ public class ProjectsFiles
 
         var content = await req.ReadFromJsonAsync<UpdateFileContentDto>();
 
-        if(content is null)
+        if (content?.Content is null)
         {
             return new BadRequestResult();
         }
@@ -187,29 +188,23 @@ public class ProjectsFiles
         var idFile = req.RouteValues["idFile"]?.ToString();
         var userId = UserContext.GetUserId(req);
 
-        if(idProject is null)
-        {
-            return new BadRequestResult();
-        }
-
-        if(idFile is null)
+        if (idProject is null || idFile is null)
         {
             return new BadRequestResult();
         }
 
         try
         {
-            var file = await _projectRepository.GetFileAsync(idProject, idFile, userId);
-
-            if(file is null)
-            {
-                return new BadRequestResult();
-            }
+            var file = await _projectRepository.DeleteFileAsync(idProject, idFile, userId);
+            if (file is null) return new NotFoundResult();
 
             await _fileStorageRepository.DeleteAsync(file);
-            await _projectRepository.DeleteFilesAsync(idProject, file, userId);
         }
-        catch (CosmosException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        catch (CosmosException ex) when (ex.StatusCode == HttpStatusCode.PreconditionFailed)
+        {
+            return new ConflictObjectResult("The project changed. Refresh and try again.");
+        }
+        catch (CosmosException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
         {
             return new NotFoundResult();
         }

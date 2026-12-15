@@ -29,7 +29,7 @@ public class Projects
 
         var input = await req.ReadFromJsonAsync<CreateProjectDto>();
         
-        if(input is null)
+        if (string.IsNullOrWhiteSpace(input?.Name))
         {
             return new BadRequestResult();
         }
@@ -38,7 +38,7 @@ public class Projects
         {
             ProjectId = Guid.NewGuid().ToString(),
             UserId = UserContext.GetUserId(req),
-            Name = input.Name,
+            Name = input.Name.Trim(),
             CreatedAt = now,
             UpdatedAt = now
         };
@@ -103,19 +103,20 @@ public class Projects
 
         try
         {        
-            var project = await _projectRepository.GetByIdAsync(idProject, userId);
-
-            //TODO: this could fail, this is operation is not atomic by design
-            foreach(Files file in project.Files)
+            var project = await _projectRepository.DeleteById(idProject, userId);
+            foreach (var file in project.Files)
             {
-                if(file.BlobName is not null)
+                if (file.BlobName is not null)
                 {
                     await _fileStorageRepository.DeleteAsync(file);
                 }
             }
-
-            await _projectRepository.DeleteById(idProject, userId);
-        }catch(CosmosException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        }
+        catch (CosmosException ex) when (ex.StatusCode == HttpStatusCode.PreconditionFailed)
+        {
+            return new ConflictObjectResult("The project changed. Refresh and try again.");
+        }
+        catch (CosmosException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
         {
             return new NotFoundResult();
         }

@@ -1,3 +1,5 @@
+using Azure.Identity;
+using CodeEditor.Execution;
 using Azure.Monitor.OpenTelemetry.Exporter;
 using Microsoft.Azure.Functions.Worker.Builder;
 using Microsoft.Azure.Functions.Worker.OpenTelemetry;
@@ -14,6 +16,8 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.IdentityModel.Validators;
 
 using CodeEditor_Api.Auth;
+using Azure.Messaging.ServiceBus;
+using CodeEditor_Api.Services;
 
 var builder = FunctionsApplication.CreateBuilder(args);
 
@@ -43,44 +47,46 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
             RequireSignedTokens = true
         };
     });
+// Service Bus for the runners
+var serviceBusHost = builder.Configuration["ExecutionBus:fullyQualifiedNamespace"] ?? throw new InvalidOperationException("Set ExecutionBus__fullyQualifiedNamespace.");
 
-// Cosmos Db Endpoint and Key configuration
-var endpoint = builder.Configuration["CosmosDb:Endpoint"];
+builder.Services.AddSingleton(new ServiceBusClient(serviceBusHost, new DefaultAzureCredential(),
+    new ServiceBusClientOptions
+    {
+        RetryOptions = new ServiceBusRetryOptions { TryTimeout = TimeSpan.FromSeconds(10), MaxRetries = 1 }
+    }));
+builder.Services.AddSingleton(services =>
+    services.GetRequiredService<ServiceBusClient>().CreateSender(RunJob.QueueName));
+builder.Services.AddSingleton<ExecutionQueue>();
 
+var azureCredential = new DefaultAzureCredential();
+var endpoint = builder.Configuration["CosmosDb:Endpoint"]
+    ?? throw new InvalidOperationException("Set CosmosDb:Endpoint.");
 var key = builder.Configuration["CosmosDb:Key"];
+var cosmosOptions = new CosmosClientOptions { ConnectionMode = ConnectionMode.Gateway };
+var cosmosClient = string.IsNullOrWhiteSpace(key)
+    ? new CosmosClient(endpoint, azureCredential, cosmosOptions)
+    : new CosmosClient(endpoint, key, cosmosOptions);
 
-if (string.IsNullOrWhiteSpace(endpoint))
-{
-    throw new Exception("No cosmosdb endpoint");
-}
-
-if (string.IsNullOrWhiteSpace(key))
-{
-    throw new Exception("No cosmos db key");
-}
-
-// adding the dependency
-var cosmosOptions = new CosmosClientOptions
-{
-    ConnectionMode = ConnectionMode.Gateway
-};
-
-
-// blob storage connection for files
 var blobConnectionString = builder.Configuration["BlobStorage:ConnectionString"];
-var blobContainerName = builder.Configuration["BlobStorage:ContainerName"];
-
+var blobContainerName = builder.Configuration["BlobStorage:ContainerName"]
+    ?? throw new InvalidOperationException("Set BlobStorage:ContainerName.");
+BlobContainerClient blobContainer;
 if (string.IsNullOrWhiteSpace(blobConnectionString))
 {
-    throw new Exception("No blob storage connection string");
+    var serviceUri = builder.Configuration["BlobStorage:ServiceUri"]
+        ?? throw new InvalidOperationException("Set BlobStorage:ServiceUri or BlobStorage:ConnectionString.");
+    blobContainer = new BlobServiceClient(new Uri(serviceUri), azureCredential).GetBlobContainerClient(blobContainerName);
+}
+else
+{
+    blobContainer = new BlobContainerClient(blobConnectionString, blobContainerName);
+    blobContainer.CreateIfNotExists();
 }
 
-var blobContainer = new BlobContainerClient(blobConnectionString, blobContainerName);
-blobContainer.CreateIfNotExists();
-
-builder.Services.AddSingleton(new CosmosClient(endpoint, key, cosmosOptions));
+builder.Services.AddSingleton(cosmosClient);
 builder.Services.AddSingleton<ProjectRepository>();
-
+builder.Services.AddSingleton<RunRepository>();
 builder.Services.AddSingleton(blobContainer);
 builder.Services.AddSingleton<FileStorageRepository>();
 
