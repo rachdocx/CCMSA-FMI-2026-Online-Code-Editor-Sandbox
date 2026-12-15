@@ -60,6 +60,7 @@ public class ContainerInstanceService
 
         var image = _configuration[$"{language}:Image"];
         var exec = _configuration[$"{language}:Execution"];
+        
         if (string.IsNullOrWhiteSpace(image) || string.IsNullOrWhiteSpace(exec))
         {
             throw new InvalidOperationException($"Set {language}:Image and {language}:Execution in the Function App configuration.");

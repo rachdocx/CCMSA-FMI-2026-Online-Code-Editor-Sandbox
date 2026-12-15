@@ -7,14 +7,7 @@ interface EditorToolbarProps {
   onRun: () => void;
 }
 
-export function EditorToolbar({
-  fileName,
-  isRunning,
-  isBusy,
-  onSave,
-  onDelete,
-  onRun,
-}: EditorToolbarProps) {
+export function EditorToolbar({fileName, isRunning, isBusy, onSave, onDelete, onRun,}: EditorToolbarProps) {
   return (
     <div className="editor-toolbar">
       <span className="editor-toolbar__name">{fileName}</span>
