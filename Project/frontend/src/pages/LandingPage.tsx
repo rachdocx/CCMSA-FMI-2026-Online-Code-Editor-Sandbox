@@ -9,17 +9,22 @@ export function LandingPage() {
   return (
     <main className="landing">
       <header className="landing__header">
-        <span className="landing__brand">Online Compiler & Sandbox</span>
+
+        <span className="landing__brand">
+           <img src="/favicon.svg" alt="" width={24} height={24} />
+          rach.exe
+        </span>
       </header>
 
       <section className="landing__hero">
         <div className="landing__copy">
-          <p className="landing__eyebrow">Your work, anywhere</p>
-          <h1>A way to try your code anywhere</h1>
+          
+          <h1>Online code editor, compiler and sandbox</h1>
           <p className="landing__description">
             Create projects, organize files, and edit code in your browser.
           </p>
-
+          <p>Supported programming languages: Python, C, C++, Java, JavaScript
+          </p>
             
           <button type="button" onClick={() => instance.loginRedirect({ scopes: [apiScope] })}>
             Log in
