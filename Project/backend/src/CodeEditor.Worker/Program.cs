@@ -20,7 +20,9 @@ var configuration = builder.Configuration;
 builder.Services.AddSingleton<TokenCredential>(_ => configuration["Aci:Credential"] switch
 {
     "cli" => new AzureCliCredential(),
-    null or "managedIdentity" => new ManagedIdentityCredential(ManagedIdentityId.SystemAssigned),
+    null or "managedIdentity" => new ManagedIdentityCredential(
+        ManagedIdentityId.FromUserAssignedClientId(configuration["AZURE_CLIENT_ID"]
+            ?? throw new InvalidOperationException("Set AZURE_CLIENT_ID to the worker managed identity client ID."))),
     _ => throw new InvalidOperationException("Set Aci:Credential to cli or managedIdentity.")
 });
 builder.Services.AddSingleton(services => new ArmClient(

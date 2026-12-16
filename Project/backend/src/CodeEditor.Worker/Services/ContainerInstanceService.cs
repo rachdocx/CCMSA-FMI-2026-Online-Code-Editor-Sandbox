@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 using Azure;
 using Azure.Core;
 using Azure.Identity;
@@ -58,18 +57,13 @@ public class ContainerInstanceService
             _ => throw new InvalidOperationException("Unsupported runtime.")
         };
 
-        var image = _configuration[$"{language}:Image"];
-        var exec = _configuration[$"{language}:Execution"];
-        
-        if (string.IsNullOrWhiteSpace(image) || string.IsNullOrWhiteSpace(exec))
-        {
-            throw new InvalidOperationException($"Set {language}:Image and {language}:Execution in the Function App configuration.");
-        }
+        var runtime = _configuration.GetSection($"Languages:{language}");
+        var image = runtime["Image"];
+        var args = runtime.GetSection("Execution").Get<string[]>();
 
-        var args = JsonSerializer.Deserialize<string[]>(exec);
-        if (args is not { Length: > 0 } || string.IsNullOrWhiteSpace(args[0]))
+        if (string.IsNullOrWhiteSpace(image) || args is not { Length: > 0 } || string.IsNullOrWhiteSpace(args[0]))
         {
-            throw new InvalidOperationException($"The startup command for {language} must contain an executable.");
+            throw new InvalidOperationException($"Check the image and execution command for {language} in appsettings.json.");
         }
 
         var volume = new ContainerVolume("source");

@@ -18,8 +18,7 @@ public class RunWorker(RunRepository runs, ContainerInstanceService runner, ILog
     }
 
     [Function("ProcessRun")]
-    public async Task ProcessRun(
-        [ServiceBusTrigger(RunJob.QueueName, Connection = "ExecutionBus")] ServiceBusReceivedMessage message)
+    public async Task ProcessRun([ServiceBusTrigger(RunJob.QueueName, Connection = "ExecutionBus")] ServiceBusReceivedMessage message)
     {
         RunJob? job;
         
@@ -43,6 +42,7 @@ public class RunWorker(RunRepository runs, ContainerInstanceService runner, ILog
         if (stored is null) return;
 
         var run = stored.Resource;
+        
         if (run.IsTerminal)
         {
             await runner.DeleteGroupAsync(run.ContainerGroupName);

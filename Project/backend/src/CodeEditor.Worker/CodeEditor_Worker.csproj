@@ -26,4 +26,8 @@
     <ProjectReference Include="../CodeEditor.Execution/CodeEditor.Execution.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

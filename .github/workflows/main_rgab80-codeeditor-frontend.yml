@@ -1,0 +1,44 @@
+name: Deploy frontend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Project/frontend/**'
+      - '.github/workflows/main_rgab80-codeeditor-frontend.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: deploy-rgab80-codeeditor-frontend
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: Project/frontend/package-lock.json
+
+      - name: Build frontend
+        working-directory: Project/frontend
+        env:
+          VITE_API_BASE_URL: https://rgab80-codeeditor-api-dhg0egdzdcb6fye8.polandcentral-01.azurewebsites.net/api
+          VITE_ENTRA_CLIENT_ID: 95363ce0-ab2b-4641-a372-0ffd72d2ac04
+          VITE_ENTRA_API_SCOPE: api://917b3f27-6374-443e-9d96-30ade0a28e23/access_as_user
+          VITE_ENTRA_REDIRECT_URI: https://delightful-sky-08d4ca70f.8.azurestaticapps.net/
+        run: |
+          npm ci
+          npm run build
+
+      - name: Deploy to Azure Static Web Apps
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+          action: upload
+          app_location: Project/frontend/dist
+          skip_app_build: true

@@ -1,45 +1,35 @@
-# Docs for the Azure Web Apps Deploy action: https://github.com/azure/functions-action
-# More GitHub Actions for Azure: https://github.com/Azure/actions
-
-name: Build and deploy dotnet core project to Azure Function App - rgab80-codeeditor-worker
+name: Deploy Worker
 
 on:
   push:
-    branches:
-      - 'main'
+    branches: [main]
+    paths:
+      - 'Project/backend/src/CodeEditor.Worker/**'
+      - 'Project/backend/src/CodeEditor.Execution/**'
+      - '.github/workflows/main_rgab80-codeeditor-worker.yml'
   workflow_dispatch:
 
-env:
-  AZURE_FUNCTIONAPP_PACKAGE_PATH: '.' # set this to the path to your web app project, defaults to the repository root
-  DOTNET_VERSION: '10.0' # set this to the dotnet version to use
+permissions:
+  contents: read
+
+concurrency: deploy-rgab80-codeeditor-worker
 
 jobs:
-  build-and-deploy:
+  deploy:
     runs-on: ubuntu-latest
-    
     steps:
-      - name: 'Checkout GitHub Action'
-        uses: actions/checkout@v4
-
-      - name: Setup DotNet ${{ env.DOTNET_VERSION }} Environment
-        uses: actions/setup-dotnet@v1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
+          dotnet-version: '10.0.x'
 
-      - name: 'Resolve Project Dependencies Using Dotnet'
-        shell: bash
-        run: |
-          pushd './${{ env.AZURE_FUNCTIONAPP_PACKAGE_PATH }}'
-          dotnet build --configuration Release --output ./output
-          popd
-      
-      - name: 'Run Azure Functions Action'
+      - name: Publish Function App
+        run: dotnet publish Project/backend/src/CodeEditor.Worker/CodeEditor_Worker.csproj -c Release -o publish
+
+      - name: Deploy to Azure Functions
         uses: Azure/functions-action@v1
-        id: fa
         with:
-          app-name: 'rgab80-codeeditor-worker'
-          slot-name: 'Production'
-          package: '${{ env.AZURE_FUNCTIONAPP_PACKAGE_PATH }}/output'
+          app-name: rgab80-codeeditor-worker
+          package: publish
+          sku: flexconsumption
           publish-profile: ${{ secrets.AZUREAPPSERVICE_PUBLISHPROFILE_04C1BC1534B04F2FA8A35D25C012CCD3 }}
-          sku: 'flexconsumption'
-        
