@@ -22,6 +22,7 @@ public class RunWorker(RunRepository runs, ContainerInstanceService runner, ILog
         [ServiceBusTrigger(RunJob.QueueName, Connection = "ExecutionBus")] ServiceBusReceivedMessage message)
     {
         RunJob? job;
+        
         try
         {
             job = message.Body.ToObjectFromJson<RunJob>(JsonSerializerOptions.Web);
