@@ -36,12 +36,8 @@ public class ContainerInstanceService
         var resourceGroupName = configuration["Aci:ResourceGroup"];
         var locationName = configuration["Aci:Location"];
 
-        if (string.IsNullOrWhiteSpace(subscriptionId) || string.IsNullOrWhiteSpace(resourceGroupName) || string.IsNullOrWhiteSpace(locationName))
-        {
-            throw new InvalidOperationException("Set Aci:SubscriptionId, Aci:ResourceGroup, and Aci:Location in the Function App configuration.");
-        }
-
         _location = new AzureLocation(locationName);
+
         _resourceGroup = armClient.GetResourceGroupResource(ResourceGroupResource.CreateResourceIdentifier(subscriptionId, resourceGroupName));
     }
 
@@ -57,14 +53,12 @@ public class ContainerInstanceService
             _ => throw new InvalidOperationException("Unsupported runtime.")
         };
 
+
+        // getting the supported languages from appsettings.json
         var runtime = _configuration.GetSection($"Languages:{language}");
+
         var image = runtime["Image"];
         var args = runtime.GetSection("Execution").Get<string[]>();
-
-        if (string.IsNullOrWhiteSpace(image) || args is not { Length: > 0 } || string.IsNullOrWhiteSpace(args[0]))
-        {
-            throw new InvalidOperationException($"Check the image and execution command for {language} in appsettings.json.");
-        }
 
         var volume = new ContainerVolume("source");
         volume.Secret.Add(entryFile, Convert.ToBase64String(Encoding.UTF8.GetBytes(sourceCode)));

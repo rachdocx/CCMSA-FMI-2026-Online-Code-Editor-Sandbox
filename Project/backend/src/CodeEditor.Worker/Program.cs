@@ -34,8 +34,7 @@ builder.Services.AddSingleton(services => new ArmClient(
     }));
 builder.Services.AddSingleton(services =>
 {
-    var endpoint = configuration["CosmosDb:Endpoint"]
-        ?? throw new InvalidOperationException("Set CosmosDb:Endpoint.");
+    var endpoint = configuration["CosmosDb:Endpoint"];
     var key = configuration["CosmosDb:Key"];
     var options = new CosmosClientOptions { ConnectionMode = ConnectionMode.Gateway };
     return string.IsNullOrWhiteSpace(key)
@@ -47,9 +46,7 @@ builder.Services.AddSingleton<ContainerInstanceService>();
 
 if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("APPLICATIONINSIGHTS_CONNECTION_STRING")))
 {
-    builder.Services.AddOpenTelemetry()
-        .UseFunctionsWorkerDefaults()
-        .UseAzureMonitorExporter();
+    builder.Services.AddOpenTelemetry().UseFunctionsWorkerDefaults().UseAzureMonitorExporter();
 }
 
 builder.Build().Run();
