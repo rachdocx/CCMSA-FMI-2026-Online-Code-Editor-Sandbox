@@ -51,15 +51,8 @@ public class Projects
     }
 
     [Function("GetProjectById")]
-    public async Task<IActionResult> GetProjectById([HttpTrigger(AuthorizationLevel.Anonymous,"get",Route = "projects/{idProject}")] HttpRequest req)
+    public async Task<IActionResult> GetProjectById([HttpTrigger(AuthorizationLevel.Anonymous,"get",Route = "projects/{idProject}")] HttpRequest req, string idProject)
     {
-        var idProject = req.RouteValues["idProject"]?.ToString();
-
-        if(idProject is null)
-        {
-            return new BadRequestResult();
-        }
-
         var userId = UserContext.GetUserId(req);
 
         try
@@ -90,15 +83,8 @@ public class Projects
     }
 
     [Function("DeleteProjectById")]
-    public async Task<IActionResult> DeleteProjectById([HttpTrigger(AuthorizationLevel.Anonymous, "delete", Route = "projects/{idProject}")] HttpRequest req)
+    public async Task<IActionResult> DeleteProjectById([HttpTrigger(AuthorizationLevel.Anonymous, "delete", Route = "projects/{idProject}")] HttpRequest req, string idProject)
     {
-        var idProject = req.RouteValues["idProject"]?.ToString();
-
-        if(idProject is null)
-        {
-            return new BadRequestResult();
-        }
-
         var userId = UserContext.GetUserId(req);
 
         try

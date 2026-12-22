@@ -6,8 +6,6 @@ export function useAuth(setError: (error: string | null) => void) {
   const account = accounts[0];
 
   async function handleLogout() {
-    if (!account) return;
-
     setError(null);
     try {
       await instance.clearCache({ account });

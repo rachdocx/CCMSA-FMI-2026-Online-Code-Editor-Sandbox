@@ -80,9 +80,15 @@ public class ProjectRepository
 
     public async Task<Files?> GetFileAsync(string idProject, string idFile, string userId)
     {
-        var project = await this.GetByIdAsync(idProject, userId);
-
-        return project.Files.FirstOrDefault(file => file.FileId == idFile);
+        try
+        {
+            var project = await GetByIdAsync(idProject, userId);
+            return project.Files.FirstOrDefault(file => file.FileId == idFile);
+        }
+        catch (CosmosException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null;
+        }
     }
 
     public async Task<Files?> DeleteFileAsync(string projectId, string fileId, string userId)

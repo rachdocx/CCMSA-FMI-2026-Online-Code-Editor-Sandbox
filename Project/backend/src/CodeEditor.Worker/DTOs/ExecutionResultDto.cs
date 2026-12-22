@@ -2,6 +2,7 @@ namespace CodeEditor.Worker.DTOs;
 
 public class ExecutionResultDto
 {
-    public int? ExitCode { get; init; }
-    public string Output { get; init; } = string.Empty;
+    public required int? ExitCode { get; init; }
+    public required string Output { get; init; }
+    public required bool TimedOut { get; init; }
 }

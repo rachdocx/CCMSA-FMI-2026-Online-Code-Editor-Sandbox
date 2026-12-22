@@ -1,0 +1,34 @@
+name: Publish Runner Image
+
+on:
+  push:
+    branches: [main, test/async-container-creation]
+    paths:
+      - 'Project/backend/src/CodeEditor.Runner/**'
+      - '.github/workflows/publish-runner.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ${{ vars.ACR_LOGIN_SERVER }}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build runner
+        run: docker build --platform linux/amd64 -t "$REGISTRY/runner:$GITHUB_SHA" Project/backend/src/CodeEditor.Runner
+
+      - name: Sign in to Azure Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: github-runner-push
+          password: ${{ secrets.ACR_RUNNER_PASSWORD }}
+
+      - name: Publish runner
+        run: docker push "$REGISTRY/runner:$GITHUB_SHA"

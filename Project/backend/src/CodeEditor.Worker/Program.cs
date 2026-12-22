@@ -1,6 +1,5 @@
 using Azure.Core;
 using Azure.Identity;
-using Azure.ResourceManager;
 using CodeEditor.Execution;
 using Microsoft.Azure.Cosmos;
 using CodeEditor.Worker.Services;
@@ -17,21 +16,14 @@ builder.ConfigureFunctionsWebApplication();
 
 var configuration = builder.Configuration;
 
-builder.Services.AddSingleton<TokenCredential>(_ => configuration["Aci:Credential"] switch
+builder.Services.AddSingleton<TokenCredential>(_ => configuration["Sessions:Credential"] switch
 {
     "cli" => new AzureCliCredential(),
     null or "managedIdentity" => new ManagedIdentityCredential(
         ManagedIdentityId.FromUserAssignedClientId(configuration["AZURE_CLIENT_ID"]
             ?? throw new InvalidOperationException("Set AZURE_CLIENT_ID to the worker managed identity client ID."))),
-    _ => throw new InvalidOperationException("Set Aci:Credential to cli or managedIdentity.")
+    _ => throw new InvalidOperationException("Set Sessions:Credential to cli or managedIdentity.")
 });
-builder.Services.AddSingleton(services => new ArmClient(
-    services.GetRequiredService<TokenCredential>(),
-    configuration["Aci:SubscriptionId"] ?? throw new InvalidOperationException("Set Aci:SubscriptionId."),
-    new ArmClientOptions
-    {
-        Retry = { NetworkTimeout = TimeSpan.FromSeconds(20), MaxRetries = 1 }
-    }));
 builder.Services.AddSingleton(services =>
 {
     var endpoint = configuration["CosmosDb:Endpoint"];
@@ -42,7 +34,16 @@ builder.Services.AddSingleton(services =>
         : new CosmosClient(endpoint, key, options);
 });
 builder.Services.AddSingleton<RunRepository>();
-builder.Services.AddSingleton<ContainerInstanceService>();
+builder.Services.AddHttpClient<SessionService>(client =>
+{
+    var endpoint = configuration["Sessions:Endpoint"];
+    if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var address) || address.Scheme != "https")
+        throw new InvalidOperationException("Set Sessions__Endpoint to the HTTPS pool management endpoint.");
+
+    client.BaseAddress = address;
+    client.Timeout = TimeSpan.FromSeconds(60);
+    client.MaxResponseContentBufferSize = 256 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
 if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("APPLICATIONINSIGHTS_CONNECTION_STRING")))
 {

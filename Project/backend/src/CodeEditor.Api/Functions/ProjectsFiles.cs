@@ -19,7 +19,6 @@ public class ProjectsFiles
     private readonly ProjectRepository _projectRepository;
     private readonly FileStorageRepository _fileStorageRepository;
 
-
     private static FileLanguage? GetLanguage(string name)
     {
         return Path.GetExtension(name).ToLowerInvariant() switch
@@ -41,7 +40,7 @@ public class ProjectsFiles
     }
 
     [Function("CreateFile")]
-    public async Task<IActionResult> CreateFile([HttpTrigger(AuthorizationLevel.Anonymous, "post", Route ="projects/{idProject}/files")] HttpRequest req)
+    public async Task<IActionResult> CreateFile([HttpTrigger(AuthorizationLevel.Anonymous, "post", Route ="projects/{idProject}/files")] HttpRequest req, string idProject)
     {
         var now = DateTime.UtcNow;
 
@@ -68,14 +67,8 @@ public class ProjectsFiles
             UpdatedAt = now,
         };
 
-
-        var idProject = req.RouteValues["idProject"]?.ToString();
         var userId = UserContext.GetUserId(req);
 
-        if(idProject is null)
-        {
-            return new BadRequestResult();
-        }
         try
         {
             var savedFiles = await _projectRepository.AddFilesAsync(idProject, userId, file);
@@ -97,54 +90,27 @@ public class ProjectsFiles
     }
 
     [Function("GetFileContent")]
-    public async Task<IActionResult> GetFileContent([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route ="projects/{idProject}/files/{idFile}")] HttpRequest req)
+    public async Task<IActionResult> GetFileContent([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route ="projects/{idProject}/files/{idFile}")] HttpRequest req, string idProject, string idFile)
     {
-        var idProject = req.RouteValues["idProject"]?.ToString();
-        var idFile = req.RouteValues["idFile"]?.ToString();
         var userId = UserContext.GetUserId(req);
 
-        if (idProject is null || idFile is null)
+        var file = await _projectRepository.GetFileAsync(idProject, idFile, userId);
+        if (file is null) return new NotFoundResult();
+
+        var content = await _fileStorageRepository.DownloadContentAsync(file);
+        return new OkObjectResult(new GetFileContentDto
         {
-            return new BadRequestResult();
-        }
-
-        try{
-            var file = await _projectRepository.GetFileAsync(idProject, idFile, userId);
-
-            if(file is null)
-            {
-                return new NotFoundResult();
-            }
-
-            var content = await _fileStorageRepository.DownloadContentAsync(file);
-
-            var dto = new GetFileContentDto
-            {
-                FileId = file.FileId,
-                Name = file.Name,
-                Language = file.Language,
-                Content = content
-            };
-
-            return new OkObjectResult(dto);
-        }
-        catch (CosmosException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
-        {
-            return new NotFoundResult();
-        }
+            FileId = file.FileId,
+            Name = file.Name,
+            Language = file.Language,
+            Content = content
+        });
     }
 
     [Function("UpdateFileContent")]
-    public async Task<IActionResult> UpdateFileContent([HttpTrigger(AuthorizationLevel.Anonymous, "put", Route = "projects/{idProject}/files/{idFile}")] HttpRequest req)
+    public async Task<IActionResult> UpdateFileContent([HttpTrigger(AuthorizationLevel.Anonymous, "put", Route = "projects/{idProject}/files/{idFile}")] HttpRequest req, string idProject, string idFile)
     {
-        var idProject = req.RouteValues["idProject"]?.ToString();
-        var idFile = req.RouteValues["idFile"]?.ToString();
         var userId = UserContext.GetUserId(req);
-
-        if (idProject is null || idFile is null)
-        {
-            return new BadRequestResult();
-        }
 
         var content = await req.ReadFromJsonAsync<UpdateFileContentDto>();
 
@@ -153,45 +119,23 @@ public class ProjectsFiles
             return new BadRequestResult();
         }
 
-        try
+        var file = await _projectRepository.GetFileAsync(idProject, idFile, userId);
+        if (file is null) return new NotFoundResult();
+
+        await _fileStorageRepository.UploadAsync(file, content.Content);
+        return new OkObjectResult(new GetFileContentDto
         {
-            var file = await _projectRepository.GetFileAsync(idProject, idFile, userId);
-
-            if (file is null)
-            {
-                return new NotFoundResult();
-            }
-            
-            await _fileStorageRepository.UploadAsync(file, content.Content);
-
-            return new OkObjectResult(
-
-                new GetFileContentDto
-                {
-                    FileId = file.FileId,
-                    Name = file.Name,
-                    Language = file.Language,
-                    Content = content.Content
-                }
-            );
-        }catch (CosmosException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
-        {
-            return new NotFoundResult();
-        }
-
+            FileId = file.FileId,
+            Name = file.Name,
+            Language = file.Language,
+            Content = content.Content
+        });
     }
 
     [Function("DeleteFile")]
-    public async Task<IActionResult> DeleteFile([HttpTrigger(AuthorizationLevel.Anonymous, "delete", Route = "projects/{idProject}/files/{idFile}")] HttpRequest req)
+    public async Task<IActionResult> DeleteFile([HttpTrigger(AuthorizationLevel.Anonymous, "delete", Route = "projects/{idProject}/files/{idFile}")] HttpRequest req, string idProject, string idFile)
     {
-        var idProject = req.RouteValues["idProject"]?.ToString();
-        var idFile = req.RouteValues["idFile"]?.ToString();
         var userId = UserContext.GetUserId(req);
-
-        if (idProject is null || idFile is null)
-        {
-            return new BadRequestResult();
-        }
 
         try
         {
