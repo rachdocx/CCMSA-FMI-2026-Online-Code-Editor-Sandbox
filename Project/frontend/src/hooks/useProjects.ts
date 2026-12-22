@@ -9,16 +9,7 @@ export function useProjects(setError: (error: string | null) => void) {
   const selectedProject = projects.find((project) => project.projectId === selectedProjectId);
 
   useEffect(() => {
-    let active = true;
-    getProjectsByUser()
-      .then((items) => {
-        if (active) setProjects(items);
-      })
-      .catch((err) => {
-        if (active) setError(errorMessage(err));
-      });
-
-    return () => { active = false; };
+    getProjectsByUser().then(setProjects).catch((err) => setError(errorMessage(err)));
   }, [setError]);
 
   async function loadProjects() {

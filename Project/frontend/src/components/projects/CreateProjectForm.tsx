@@ -12,11 +12,10 @@ export function CreateProjectForm({ onCreate }: CreateProjectFormProps) {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (creating || !name.trim()) return;
 
     setCreating(true);
     try {
-      await onCreate({ name: name.trim() });
+      await onCreate({ name });
       setName("");
     } finally {
       setCreating(false);
@@ -25,7 +24,7 @@ export function CreateProjectForm({ onCreate }: CreateProjectFormProps) {
 
   return (
     <form className="create-project-form" onSubmit={handleSubmit}>
-      <input disabled={creating} placeholder="new project name" value={name} onChange={(e) => setName(e.target.value)} />
+      <input required disabled={creating} placeholder="new project name" value={name} onChange={(e) => setName(e.target.value)} />
       <button disabled={creating} type="submit" size-="small">
         create
       </button>

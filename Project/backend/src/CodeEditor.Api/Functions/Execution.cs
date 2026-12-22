@@ -1,10 +1,8 @@
 using System.Net;
-using System.Text;
 using Azure.Messaging.ServiceBus;
 using CodeEditor.Execution;
 using CodeEditor_Api.Auth;
 using CodeEditor_Api.DTOs;
-using CodeEditor_Api.Models;
 using CodeEditor_Api.Repositories;
 using CodeEditor_Api.Services;
 using Microsoft.AspNetCore.Http;
@@ -28,35 +26,14 @@ public class Execution
     }
 
     [Function("ExecutionQueue")]
-    public async Task<IActionResult> QueueRun([HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "projects/{idProject}/files/{idFile}/run")] HttpRequest req)
+    public async Task<IActionResult> QueueRun([HttpTrigger(AuthorizationLevel.Anonymous, "post", Route = "projects/{idProject}/files/{idFile}/run")] HttpRequest req, string idProject, string idFile)
     {
-        var idProject = req.RouteValues["idProject"]?.ToString();
-        var idFile = req.RouteValues["idFile"]?.ToString();
-
-        if (string.IsNullOrWhiteSpace(idProject) || string.IsNullOrWhiteSpace(idFile))
-        {
-            return new BadRequestResult();
-        }
-
         var userId = UserContext.GetUserId(req);
 
-        Files? file;
+        var file = await _projectRepository.GetFileAsync(idProject, idFile, userId);
+        if (file is null) return new NotFoundResult();
 
-        try
-        {
-            file = await _projectRepository.GetFileAsync(idProject, idFile, userId);
-        }
-        catch (CosmosException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
-        {
-            return new NotFoundResult();
-        }
-
-        if (file is null)
-        {
-            return new NotFoundResult();
-        }
-
-        if (file.Language is null || string.IsNullOrWhiteSpace(file.BlobName))
+        if (file.Language is null)
         {
             return new BadRequestObjectResult("This file cannot be run.");
         }
@@ -77,11 +54,10 @@ public class Execution
             ProjectId = idProject,
             FileId = idFile,
             Language = file.Language.Value.ToString(),
-            ContainerGroupName = $"code-run-{runId}",
             ExpiresAt = now + Run.QueueLifetime
         };
 
-        var created = await _runs.CreateAsync(run);
+        await _runs.CreateAsync(run);
 
         try
         {
@@ -91,7 +67,7 @@ public class Execution
         {
             run.Status = RunStatus.Failed;
             run.Error = "The queue is temporarily unavailable.";
-            await _runs.TryReplaceAsync(run, created.ETag);
+            await _runs.SaveAsync(run);
             return new ObjectResult(run.Error)
             {
                 StatusCode = StatusCodes.Status503ServiceUnavailable
@@ -102,44 +78,26 @@ public class Execution
     }
 
     [Function("GetRun")]
-    public async Task<IActionResult> GetRun([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "runs/{runId}")] HttpRequest req)
+    public async Task<IActionResult> GetRun([HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "runs/{runId:guid}")] HttpRequest req, string runId)
     {
-        var runId = req.RouteValues["runId"]?.ToString();
-
-        if (string.IsNullOrWhiteSpace(runId))
+        try
         {
-            return new BadRequestResult();
+            var run = await _runs.GetAsync(runId, UserContext.GetUserId(req));
+            req.HttpContext.Response.Headers.CacheControl = "no-store";
+            run.ExpireIfDue(DateTimeOffset.UtcNow);
+
+            return new OkObjectResult(new GetRunDto
+            {
+                RunId = run.Id,
+                Status = run.Status,
+                ExitCode = run.ExitCode,
+                Output = run.Output,
+                Error = run.Error
+            });
         }
-
-        var response = await _runs.GetAsync(runId, UserContext.GetUserId(req));
-
-        if (response is null)
+        catch (CosmosException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
         {
             return new NotFoundResult();
         }
-
-        req.HttpContext.Response.Headers.CacheControl = "no-store";
-        var run = response.Resource;
-        if (run.ExpireIfDue(DateTimeOffset.UtcNow))
-        {
-            // A worker might have finished while we were reading the run.
-            if (await _runs.TryReplaceAsync(run, response.ETag) is null)
-            {
-                var latest = await _runs.GetAsync(run.Id, run.UserId);
-                if (latest is null) return new NotFoundResult();
-                run = latest.Resource;
-            }
-        }
-
-        var dto = new GetRunDto
-        {
-            RunId = run.Id,
-            Status = run.Status,
-            ExitCode = run.ExitCode,
-            Output = run.Output,
-            Error = run.Error
-        };
-
-        return new OkObjectResult(dto);
     }
 }

@@ -12,11 +12,10 @@ export function CreateFileForm({ onCreate }: CreateFileFormProps) {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (creating || !name.trim()) return;
 
     setCreating(true);
     try {
-      await onCreate({ name: name.trim() });
+      await onCreate({ name });
       setName("");
     } finally {
       setCreating(false);
@@ -25,7 +24,7 @@ export function CreateFileForm({ onCreate }: CreateFileFormProps) {
 
   return (
     <form className="create-file-form" onSubmit={handleSubmit}>
-      <input disabled={creating} placeholder="new file name" value={name} onChange={(e) => setName(e.target.value)} />
+      <input required disabled={creating} placeholder="new file name" value={name} onChange={(e) => setName(e.target.value)} />
       <button disabled={creating} type="submit" size-="small"> create file </button>
     </form>
   );

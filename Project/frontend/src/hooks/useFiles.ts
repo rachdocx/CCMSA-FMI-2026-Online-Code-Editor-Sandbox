@@ -52,8 +52,6 @@ export function useFiles(projectId: string | null, loadProjects: () => Promise<v
   }
 
   async function handleSave() {
-    if (isSaving) return;
-
     setError(null);
     setIsSaving(true);
     try {
@@ -66,7 +64,7 @@ export function useFiles(projectId: string | null, loadProjects: () => Promise<v
   }
 
   async function handleDelete() {
-    if (!projectId || !file || isSaving) return;
+    if (!projectId || !file) return;
 
     const request = fileRequest.current;
     setError(null);

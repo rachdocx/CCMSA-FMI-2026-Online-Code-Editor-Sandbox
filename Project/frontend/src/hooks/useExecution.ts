@@ -31,7 +31,7 @@ export function useExecution(accountId: string | undefined, projectId: string, f
 
     const runId = pollingRunId;
     let active = true;
-    let retries = 0;
+    let delay = 400;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     async function poll() {
@@ -39,19 +39,13 @@ export function useExecution(accountId: string | undefined, projectId: string, f
         const run = await getRun(runId);
         if (!active) return;
 
-        retries = 0;
         setExecution(run);
         if (run.status === "queued" || run.status === "running") {
-          timer = setTimeout(poll, 2000);
+          timer = setTimeout(poll, delay);
+          delay = Math.min(delay * 2, 2000);
         }
       } catch {
         if (!active) return;
-        if (retries < 3) {
-          retries++;
-          timer = setTimeout(poll, 3000);
-          return;
-        }
-
         setExecution({ runId, status: "unavailable" });
       }
     }
@@ -64,11 +58,9 @@ export function useExecution(accountId: string | undefined, projectId: string, f
   }, [pollingRunId]);
 
   async function handleRun(code: string, saveChanges?: () => Promise<void>) {
-    if (isRunning) return;
-
     setExecution({ status: "submitting" });
     try {
-      if (saveChanges) await saveChanges();
+      await saveChanges?.();
       const { runId } = await runFile(projectId, fileId, code);
       setExecution({ runId, status: "queued" });
       try {

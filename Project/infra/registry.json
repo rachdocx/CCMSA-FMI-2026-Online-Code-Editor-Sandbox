@@ -1,0 +1,53 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "registry": { "type": "string" },
+    "prefix": { "type": "string" },
+    "location": { "type": "string", "defaultValue": "[resourceGroup().location]" }
+  },
+  "variables": {
+    "registryId": "[resourceId('Microsoft.ContainerRegistry/registries', parameters('registry'))]",
+    "pullName": "[concat(parameters('prefix'), '-pull')]",
+    "pullId": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('pullName'))]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.ContainerRegistry/registries",
+      "apiVersion": "2023-07-01",
+      "name": "[parameters('registry')]",
+      "location": "[parameters('location')]",
+      "sku": { "name": "Basic" },
+      "properties": { "adminUserEnabled": false }
+    },
+    {
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "apiVersion": "2023-01-31",
+      "name": "[variables('pullName')]",
+      "location": "[parameters('location')]"
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[variables('registryId')]",
+      "name": "[guid(variables('registryId'), variables('pullId'), 'AcrPull')]",
+      "dependsOn": ["[variables('registryId')]", "[variables('pullId')]"],
+      "properties": {
+        "principalId": "[reference(variables('pullId'), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')]"
+      }
+    },
+    {
+      "type": "Microsoft.App/managedEnvironments",
+      "apiVersion": "2026-07-01",
+      "name": "[concat(parameters('prefix'), '-env')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "environmentMode": "WorkloadProfiles",
+        "workloadProfiles": [{ "name": "Consumption", "workloadProfileType": "Consumption" }],
+        "appLogsConfiguration": { "destination": "none" }
+      }
+    }
+  ]
+}
