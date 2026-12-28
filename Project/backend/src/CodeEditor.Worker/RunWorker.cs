@@ -1,42 +1,53 @@
 using CodeEditor.Execution;
 using CodeEditor.Worker.Services;
-using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.Logging;
 
 namespace CodeEditor.Worker;
 
 public class RunWorker
 {
-    private readonly RunRepository _runs;
-    private readonly SessionService _sessions;
+    private readonly IRunStore _runs;
+    private readonly IRunner _runner;
     private readonly ILogger<RunWorker> _logger;
 
-    public RunWorker(RunRepository runs, SessionService sessions, ILogger<RunWorker> logger)
+    public RunWorker(IRunStore runs, IRunner runner, ILogger<RunWorker> logger)
     {
         _runs = runs;
-        _sessions = sessions;
+        _runner = runner;
         _logger = logger;
     }
 
-    [Function("ProcessRun")]
-    public async Task ProcessRun([ServiceBusTrigger(RunJob.QueueName, Connection = "ExecutionBus")] RunJob job)
+    public async Task ProcessRunAsync(RunJob job, CancellationToken token)
     {
-        // query the db for the metadata that was not sent via the service bus
         var run = await _runs.GetAsync(job.RunId, job.UserId);
+        if (run.Status != RunStatus.Queued && run.Status != RunStatus.Running) return;
+
+        run.ExpireIfDue(DateTimeOffset.UtcNow);
+        if (run.Status == RunStatus.Expired)
+        {
+            await _runs.SaveAsync(run);
+            return;
+        }
+
         run.Status = RunStatus.Running;
         run.ExpiresAt = DateTimeOffset.UtcNow + Run.ExecutionLimit;
-        // updates the db that the request started running
         await _runs.SaveAsync(run);
 
         try
         {
-            // start the container
-            var result = await _sessions.ExecuteAsync(run.Id, run.Language, job.Source);
+            var result = await _runner.ExecuteAsync(run.Language, job.Source, token);
             // update the metadata
             run.ExitCode = result.ExitCode;
             run.Output = result.Output;
             run.Status = result.TimedOut ? RunStatus.TimedOut : RunStatus.Finished;
             run.Error = result.TimedOut ? "The container run timed out." : null;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            run.Status = RunStatus.Queued;
+            run.ExpiresAt = DateTimeOffset.UtcNow + Run.QueueLifetime;
+            await _runs.SaveAsync(run);
+            throw;
         }
         catch (Exception ex)
         {

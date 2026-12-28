@@ -3,12 +3,13 @@ WORKDIR /build
 COPY Runner.cs .
 RUN dotnet publish Runner.cs -c Release -o /publish --no-self-contained
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble
+FROM mcr.microsoft.com/dotnet/runtime:10.0-noble
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 gcc g++ libc6-dev openjdk-21-jdk-headless nodejs util-linux procps \
+    python3 gcc g++ libc6-dev openjdk-21-jdk-headless nodejs \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --user-group --home-dir /workspace --create-home --shell /usr/sbin/nologin submission
-WORKDIR /app
-COPY --from=build /publish/ .
-EXPOSE 8080
-ENTRYPOINT ["dotnet", "Runner.dll"]
+    && useradd --uid 10001 --user-group --home-dir /workspace --create-home --shell /usr/sbin/nologin submission
+COPY --from=build /publish/ /app/
+ENV HOME=/workspace DOTNET_EnableDiagnostics=0
+USER submission
+WORKDIR /workspace
+ENTRYPOINT ["dotnet", "/app/Runner.dll"]

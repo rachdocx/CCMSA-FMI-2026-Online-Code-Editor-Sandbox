@@ -1,0 +1,56 @@
+name: Test and release VM worker
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Project/backend/**'
+      - '.github/workflows/worker.yml'
+  pull_request:
+    paths:
+      - 'Project/backend/**'
+      - '.github/workflows/worker.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: worker-${{ github.ref }}
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TEST_RUNNER_IMAGE: editor-runner:${{ github.sha }}
+      REGISTRY: ${{ vars.RELEASE_REGISTRY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Test worker and all five languages in Docker
+        run: |
+          docker build -t "$TEST_RUNNER_IMAGE" Project/backend/src/CodeEditor.Runner
+          dotnet test Project/backend/tests/CodeEditor.Tests -c Release
+          dotnet publish Project/backend/src/CodeEditor.Worker -c Release -r linux-x64 --self-contained -o worker
+          printf 'FROM scratch\nCOPY . /worker/\n' | docker build --label "revision=$GITHUB_SHA" -t editor-worker -f - worker
+
+      - name: Sign in to ACR
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ vars.RELEASE_REGISTRY }}
+          username: github-runner-push
+          password: ${{ secrets.ACR_RELEASE_PASSWORD }}
+
+      - name: Publish runner and worker, then promote the pair
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          : "${REGISTRY:?Set RELEASE_REGISTRY}"
+          docker tag "$TEST_RUNNER_IMAGE" "$REGISTRY/runner:$GITHUB_SHA"
+          docker push "$REGISTRY/runner:$GITHUB_SHA"
+          docker tag editor-worker "$REGISTRY/worker:$GITHUB_SHA"
+          docker push "$REGISTRY/worker:$GITHUB_SHA"
+          docker tag editor-worker "$REGISTRY/worker:stable"
+          docker push "$REGISTRY/worker:stable"
