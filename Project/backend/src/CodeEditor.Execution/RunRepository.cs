@@ -2,7 +2,13 @@ using Microsoft.Azure.Cosmos;
 
 namespace CodeEditor.Execution;
 
-public class RunRepository
+public interface IRunStore
+{
+    Task<Run> GetAsync(string id, string userId);
+    Task SaveAsync(Run run);
+}
+
+public class RunRepository : IRunStore
 {
     private readonly Container _runs;
 

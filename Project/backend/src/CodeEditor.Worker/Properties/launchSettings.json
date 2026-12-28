@@ -1,9 +1,0 @@
-{
-  "profiles": {
-    "CodeEditor_Worker": {
-      "commandName": "Project",
-      "commandLineArgs": "--port 7243",
-      "launchBrowser": false
-    }
-  }
-}

@@ -18,6 +18,13 @@ public class JwtAuthMiddleware : IFunctionsWorkerMiddleware
                 return;
             }
 
+            var scopes = result.Principal.FindFirst("scp")?.Value.Split(' ');
+            if (scopes == null || !scopes.Contains("access_as_user"))
+            {
+                httpContext.Response.StatusCode = 403;
+                return;
+            }
+
             httpContext.User = result.Principal;
 
         }

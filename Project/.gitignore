@@ -1,4 +1,6 @@
 Library/
 *.drawio
+!Assets/architecture.drawio
+!Assets/networking.drawio
 *.drawio.bkp
 *.drawio.dtmp

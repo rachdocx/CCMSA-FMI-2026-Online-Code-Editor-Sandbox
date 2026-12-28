@@ -1,0 +1,951 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "apiAudience": {
+      "type": "string",
+      "metadata": {
+        "description": "Application (client) ID expected in API access tokens."
+      },
+      "minLength": 36,
+      "maxLength": 36
+    },
+    "location": {
+      "type": "string",
+      "metadata": {
+        "description": "Region supporting Flex Consumption, Cosmos DB and the chosen VM size."
+      },
+      "defaultValue": "swedencentral"
+    },
+    "frontendLocation": {
+      "type": "string",
+      "metadata": {
+        "description": "Static Web Apps region."
+      },
+      "defaultValue": "eastus2"
+    },
+    "cosmosFreeTier": {
+      "type": "bool",
+      "metadata": {
+        "description": "Requires an available free tier slot. False enables paid provisioned throughput."
+      },
+      "defaultValue": true
+    },
+    "deployVm": {
+      "type": "bool",
+      "metadata": {
+        "description": "Add the VM and its network. False does not stop or delete existing resources in incremental mode."
+      },
+      "defaultValue": false
+    },
+    "vmSize": {
+      "type": "string",
+      "metadata": {
+        "description": "Verify regional availability, quota and cost before enabling."
+      },
+      "defaultValue": "Standard_B2als_v2"
+    },
+    "sshPublicKey": {
+      "type": "string",
+      "metadata": {
+        "description": "Required when deployVm is true. Paste the Linux administrator public key only."
+      },
+      "defaultValue": ""
+    },
+    "customOrigin": {
+      "type": "string",
+      "metadata": {
+        "description": "Optional HTTPS frontend origin without a trailing slash."
+      },
+      "defaultValue": ""
+    },
+    "prefix": {
+      "type": "string",
+      "defaultValue": "rgab80",
+      "minLength": 3,
+      "maxLength": 14,
+      "metadata": {
+        "description": "Lowercase letters and digits. Select a unique prefix for globally named services."
+      }
+    }
+  },
+  "variables": {
+    "prefix": "[parameters('prefix')]",
+    "apiIdentity": "[concat(variables('prefix'), '-api-uami')]",
+    "apiIdentityId": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('apiIdentity'))]",
+    "workerIdentity": "[concat(variables('prefix'), '-worker-uami')]",
+    "workerIdentityId": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('workerIdentity'))]",
+    "logs": "[concat(variables('prefix'), '-logs')]",
+    "logsId": "[resourceId('Microsoft.OperationalInsights/workspaces', variables('logs'))]",
+    "apiInsights": "[concat(variables('prefix'), '-api-appi')]",
+    "apiInsightsId": "[resourceId('microsoft.insights/components', variables('apiInsights'))]",
+    "workerInsights": "[concat(variables('prefix'), '-worker-appi')]",
+    "workerInsightsId": "[resourceId('microsoft.insights/components', variables('workerInsights'))]",
+    "registry": "[concat(variables('prefix'), 'acr')]",
+    "registryId": "[resourceId('Microsoft.ContainerRegistry/registries', variables('registry'))]",
+    "pushScope": "[concat(variables('registry'), '/runner-push')]",
+    "pushScopeId": "[resourceId('Microsoft.ContainerRegistry/registries/scopeMaps', variables('registry'), 'runner-push')]",
+    "pushToken": "[concat(variables('registry'), '/github-runner-push')]",
+    "host": "[concat(variables('prefix'), 'host')]",
+    "hostId": "[resourceId('Microsoft.Storage/storageAccounts', variables('host'))]",
+    "hostContainer": "[concat(variables('host'), '/default/app-package')]",
+    "hostContainerId": "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', variables('host'), 'default', 'app-package')]",
+    "files": "[concat(variables('prefix'), 'files')]",
+    "filesId": "[resourceId('Microsoft.Storage/storageAccounts', variables('files'))]",
+    "filesContainer": "[concat(variables('files'), '/default/source-files')]",
+    "filesContainerId": "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', variables('files'), 'default', 'source-files')]",
+    "bus": "[concat(variables('prefix'), '-sbb')]",
+    "busId": "[resourceId('Microsoft.ServiceBus/namespaces', variables('bus'))]",
+    "jobs": "[concat(variables('bus'), '/run-jobs')]",
+    "jobsId": "[resourceId('Microsoft.ServiceBus/namespaces/queues', variables('bus'), 'run-jobs')]",
+    "cosmos": "[concat(variables('prefix'), '-cosmosdb')]",
+    "cosmosId": "[resourceId('Microsoft.DocumentDB/databaseAccounts', variables('cosmos'))]",
+    "database": "[concat(variables('cosmos'), '/CodeEditor')]",
+    "databaseId": "[resourceId('Microsoft.DocumentDB/databaseAccounts/sqlDatabases', variables('cosmos'), 'CodeEditor')]",
+    "Projects": "[concat(variables('database'), '/Projects')]",
+    "Runs": "[concat(variables('database'), '/Runs')]",
+    "RunsId": "[resourceId('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers', variables('cosmos'), 'CodeEditor', 'Runs')]",
+    "site": "[concat(variables('prefix'), '-frontend')]",
+    "siteId": "[resourceId('Microsoft.Web/staticSites', variables('site'))]",
+    "plan": "[concat(variables('prefix'), '-plan')]",
+    "planId": "[resourceId('Microsoft.Web/serverfarms', variables('plan'))]",
+    "api": "[concat(variables('prefix'), '-api')]",
+    "apiId": "[resourceId('Microsoft.Web/sites', variables('api'))]",
+    "ftp": "[concat(variables('api'), '/ftp')]",
+    "scm": "[concat(variables('api'), '/scm')]",
+    "nsg": "[concat(variables('prefix'), '-nsg')]",
+    "nsgId": "[resourceId('Microsoft.Network/networkSecurityGroups', variables('nsg'))]",
+    "network": "[concat(variables('prefix'), '-vnet')]",
+    "networkId": "[resourceId('Microsoft.Network/virtualNetworks', variables('network'))]",
+    "ip": "[concat(variables('prefix'), '-outbound')]",
+    "ipId": "[resourceId('Microsoft.Network/publicIPAddresses', variables('ip'))]",
+    "nic": "[concat(variables('prefix'), '-nic')]",
+    "nicId": "[resourceId('Microsoft.Network/networkInterfaces', variables('nic'))]",
+    "bootstrap": [
+      "set -euo pipefail",
+      "export DEBIAN_FRONTEND=noninteractive",
+      "apt-get update",
+      "apt-get install -y docker.io curl ca-certificates jq",
+      "systemctl enable --now docker",
+      "useradd --system --create-home --groups docker --shell /usr/sbin/nologin editorworker",
+      "install -d /opt/editor",
+      "cat >/etc/systemd/system/editor-worker.service <<'UNIT'",
+      "[[Unit]",
+      "Description=Code editor queue consumer",
+      "After=docker.service network-online.target",
+      "Requires=docker.service",
+      "ConditionPathExists=/opt/editor/current/CodeEditor_Worker",
+      "",
+      "[[Service]",
+      "User=editorworker",
+      "EnvironmentFile=/etc/editor.env",
+      "EnvironmentFile=/opt/editor/current/image.env",
+      "WorkingDirectory=/opt/editor/current",
+      "ExecStart=/opt/editor/current/CodeEditor_Worker",
+      "Restart=always",
+      "RestartSec=10",
+      "TimeoutStopSec=90",
+      "",
+      "[[Install]",
+      "WantedBy=multi-user.target",
+      "UNIT",
+      "cat >/usr/local/bin/editor-update <<'SCRIPT'",
+      "#!/bin/bash",
+      "set -euo pipefail",
+      "cd /opt/editor",
+      "export DOCKER_CONFIG=$(mktemp -d)",
+      "trap 'rm -rf \"$DOCKER_CONFIG\"' EXIT",
+      "# Exchange the VM identity token for a temporary read-only registry login.",
+      "curl -fsS --noproxy '*' -H Metadata:true \"http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fmanagement.azure.com%2F&client_id=$AZURE_CLIENT_ID\" |",
+      "  jq -erj .access_token |",
+      "  curl -fsS --data-urlencode access_token@- -d \"grant_type=access_token&service=$REGISTRY&tenant=$TENANT\" \"https://$REGISTRY/oauth2/exchange\" |",
+      "  jq -er .refresh_token |",
+      "  docker login \"$REGISTRY\" -u 00000000-0000-0000-0000-000000000000 --password-stdin",
+      "",
+      "# The worker image is just a release archive. Only submissions run in containers.",
+      "docker pull \"$REGISTRY/worker:stable\"",
+      "release=$(docker image inspect --format '{{index .Config.Labels \"revision\"}}' \"$REGISTRY/worker:stable\")",
+      "echo \"$release\" | grep -Eq '^[0-9a-f]{40}$'",
+      "if [ \"$(readlink current || true)\" = \"$release\" ]; then exit 0; fi",
+      "docker pull \"$REGISTRY/runner:$release\"",
+      "if [ ! -d \"$release\" ]; then",
+      "  stage=$(mktemp -d /opt/editor/release.XXXXXXXX)",
+      "  chmod 755 \"$stage\"",
+      "  archive=$(docker create \"$REGISTRY/worker:stable\" /worker/CodeEditor_Worker)",
+      "  docker cp \"$archive:/worker/.\" \"$stage/\"",
+      "  docker rm \"$archive\"",
+      "  test -x \"$stage/CodeEditor_Worker\"",
+      "  echo \"Runner__Image=$REGISTRY/runner:$release\" > \"$stage/image.env\"",
+      "  mv \"$stage\" \"$release\"",
+      "fi",
+      "previous=$(readlink current || true)",
+      "ln -sfn \"$release\" next",
+      "mv -Tf next current",
+      "systemctl restart editor-worker",
+      "sleep 5",
+      "if ! systemctl is-active --quiet editor-worker; then",
+      "  if [ -n \"$previous\" ]; then",
+      "    ln -sfn \"$previous\" current",
+      "    systemctl restart editor-worker",
+      "  fi",
+      "  exit 1",
+      "fi",
+      "SCRIPT",
+      "chmod 755 /usr/local/bin/editor-update",
+      "cat >/etc/systemd/system/editor-update.service <<'UNIT'",
+      "[[Unit]",
+      "Description=Install published editor release",
+      "After=network-online.target docker.service",
+      "Requires=docker.service",
+      "",
+      "[[Service]",
+      "Type=oneshot",
+      "EnvironmentFile=/etc/editor.env",
+      "ExecStart=/usr/local/bin/editor-update",
+      "TimeoutStartSec=15min",
+      "UNIT",
+      "cat >/etc/systemd/system/editor-update.timer <<'UNIT'",
+      "[[Timer]",
+      "OnBootSec=30s",
+      "OnUnitInactiveSec=5min",
+      "",
+      "[[Install]",
+      "WantedBy=timers.target",
+      "UNIT",
+      "systemctl daemon-reload",
+      "systemctl enable editor-worker.service",
+      "systemctl enable --now editor-update.timer",
+      ""
+    ],
+    "vm": "[concat(variables('prefix'), '-worker')]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "apiVersion": "2023-01-31",
+      "name": "[variables('apiIdentity')]",
+      "location": "[parameters('location')]",
+      "properties": {}
+    },
+    {
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "apiVersion": "2023-01-31",
+      "name": "[variables('workerIdentity')]",
+      "location": "[parameters('location')]",
+      "properties": {}
+    },
+    {
+      "type": "Microsoft.OperationalInsights/workspaces",
+      "apiVersion": "2023-09-01",
+      "name": "[variables('logs')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "sku": {
+          "name": "PerGB2018"
+        },
+        "retentionInDays": 30,
+        "workspaceCapping": {
+          "dailyQuotaGb": 0.1
+        }
+      }
+    },
+    {
+      "type": "microsoft.insights/components",
+      "apiVersion": "2020-02-02",
+      "name": "[variables('apiInsights')]",
+      "kind": "web",
+      "location": "[parameters('location')]",
+      "dependsOn": [
+        "[variables('logsId')]"
+      ],
+      "properties": {
+        "Application_Type": "web",
+        "WorkspaceResourceId": "[variables('logsId')]",
+        "DisableLocalAuth": true
+      }
+    },
+    {
+      "type": "microsoft.insights/components",
+      "apiVersion": "2020-02-02",
+      "name": "[variables('workerInsights')]",
+      "kind": "web",
+      "location": "[parameters('location')]",
+      "dependsOn": [
+        "[variables('logsId')]"
+      ],
+      "properties": {
+        "Application_Type": "web",
+        "WorkspaceResourceId": "[variables('logsId')]",
+        "DisableLocalAuth": true
+      }
+    },
+    {
+      "type": "Microsoft.ContainerRegistry/registries",
+      "apiVersion": "2025-11-01",
+      "name": "[variables('registry')]",
+      "sku": {
+        "name": "Basic"
+      },
+      "location": "[parameters('location')]",
+      "properties": {
+        "adminUserEnabled": false,
+        "roleAssignmentMode": "LegacyRegistryPermissions"
+      }
+    },
+    {
+      "type": "Microsoft.ContainerRegistry/registries/scopeMaps",
+      "apiVersion": "2023-07-01",
+      "name": "[variables('pushScope')]",
+      "dependsOn": [
+        "[variables('registryId')]"
+      ],
+      "properties": {
+        "actions": [
+          "repositories/runner/content/write",
+          "repositories/runner/content/read",
+          "repositories/worker/content/read",
+          "repositories/worker/content/write"
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.ContainerRegistry/registries/tokens",
+      "apiVersion": "2023-07-01",
+      "name": "[variables('pushToken')]",
+      "dependsOn": [
+        "[variables('pushScopeId')]"
+      ],
+      "properties": {
+        "scopeMapId": "[variables('pushScopeId')]",
+        "status": "enabled"
+      }
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-05-01",
+      "name": "[variables('host')]",
+      "sku": {
+        "name": "Standard_LRS"
+      },
+      "kind": "StorageV2",
+      "location": "[parameters('location')]",
+      "properties": {
+        "allowBlobPublicAccess": false,
+        "minimumTlsVersion": "TLS1_2",
+        "supportsHttpsTrafficOnly": true,
+        "allowSharedKeyAccess": false
+      }
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "apiVersion": "2023-05-01",
+      "name": "[variables('hostContainer')]",
+      "dependsOn": [
+        "[variables('hostId')]"
+      ],
+      "properties": {
+        "publicAccess": "None"
+      }
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-05-01",
+      "name": "[variables('files')]",
+      "sku": {
+        "name": "Standard_LRS"
+      },
+      "kind": "StorageV2",
+      "location": "[parameters('location')]",
+      "properties": {
+        "allowBlobPublicAccess": false,
+        "minimumTlsVersion": "TLS1_2",
+        "supportsHttpsTrafficOnly": true,
+        "allowSharedKeyAccess": false
+      }
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "apiVersion": "2023-05-01",
+      "name": "[variables('filesContainer')]",
+      "dependsOn": [
+        "[variables('filesId')]"
+      ],
+      "properties": {
+        "publicAccess": "None"
+      }
+    },
+    {
+      "type": "Microsoft.ServiceBus/namespaces",
+      "apiVersion": "2024-01-01",
+      "name": "[variables('bus')]",
+      "sku": {
+        "name": "Basic",
+        "tier": "Basic"
+      },
+      "location": "[parameters('location')]",
+      "properties": {
+        "disableLocalAuth": true,
+        "minimumTlsVersion": "1.2"
+      }
+    },
+    {
+      "type": "Microsoft.ServiceBus/namespaces/queues",
+      "apiVersion": "2024-01-01",
+      "name": "[variables('jobs')]",
+      "dependsOn": [
+        "[variables('busId')]"
+      ],
+      "properties": {
+        "defaultMessageTimeToLive": "PT5M",
+        "lockDuration": "PT2M",
+        "maxDeliveryCount": 3
+      }
+    },
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts",
+      "apiVersion": "2024-05-15",
+      "name": "[variables('cosmos')]",
+      "kind": "GlobalDocumentDB",
+      "location": "[parameters('location')]",
+      "properties": {
+        "databaseAccountOfferType": "Standard",
+        "enableFreeTier": "[parameters('cosmosFreeTier')]",
+        "disableLocalAuth": true,
+        "locations": [
+          {
+            "locationName": "[parameters('location')]",
+            "failoverPriority": 0
+          }
+        ],
+        "consistencyPolicy": {
+          "defaultConsistencyLevel": "Session"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases",
+      "apiVersion": "2024-05-15",
+      "name": "[variables('database')]",
+      "location": "[parameters('location')]",
+      "dependsOn": [
+        "[variables('cosmosId')]"
+      ],
+      "properties": {
+        "resource": {
+          "id": "CodeEditor"
+        },
+        "options": {
+          "throughput": 400
+        }
+      }
+    },
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers",
+      "apiVersion": "2024-05-15",
+      "name": "[variables('Projects')]",
+      "location": "[parameters('location')]",
+      "dependsOn": [
+        "[variables('databaseId')]"
+      ],
+      "properties": {
+        "resource": {
+          "id": "Projects",
+          "partitionKey": {
+            "paths": [
+              "/UserId"
+            ],
+            "kind": "Hash",
+            "version": 2
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers",
+      "apiVersion": "2024-05-15",
+      "name": "[variables('Runs')]",
+      "location": "[parameters('location')]",
+      "dependsOn": [
+        "[variables('databaseId')]"
+      ],
+      "properties": {
+        "resource": {
+          "id": "Runs",
+          "partitionKey": {
+            "paths": [
+              "/userId"
+            ],
+            "kind": "Hash",
+            "version": 2
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments",
+      "apiVersion": "2024-05-15",
+      "name": "[concat(variables('cosmos'), '/', guid(variables('cosmosId'), variables('apiIdentityId'), 'contributor'))]",
+      "dependsOn": [
+        "[variables('databaseId')]",
+        "[variables('apiIdentityId')]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[concat(variables('cosmosId'), '/sqlRoleDefinitions/00000000-0000-0000-0000-000000000002')]",
+        "scope": "[concat(variables('cosmosId'), '/dbs/CodeEditor')]",
+        "principalId": "[reference(variables('apiIdentityId'), '2023-01-31').principalId]"
+      }
+    },
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments",
+      "apiVersion": "2024-05-15",
+      "name": "[concat(variables('cosmos'), '/', guid(variables('cosmosId'), variables('workerIdentityId'), 'contributor'))]",
+      "dependsOn": [
+        "[variables('RunsId')]",
+        "[variables('workerIdentityId')]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[concat(variables('cosmosId'), '/sqlRoleDefinitions/00000000-0000-0000-0000-000000000002')]",
+        "scope": "[concat(variables('cosmosId'), '/dbs/CodeEditor/colls/Runs')]",
+        "principalId": "[reference(variables('workerIdentityId'), '2023-01-31').principalId]"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[variables('registryId')]",
+      "name": "[guid(variables('registryId'), variables('workerIdentityId'), '7f951dda-4ed3-4680-a7ca-43fe172d538d')]",
+      "dependsOn": [
+        "[variables('registryId')]",
+        "[variables('workerIdentityId')]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')]",
+        "principalId": "[reference(variables('workerIdentityId'), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[variables('filesContainerId')]",
+      "name": "[guid(variables('filesContainerId'), variables('apiIdentityId'), 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')]",
+      "dependsOn": [
+        "[variables('filesContainerId')]",
+        "[variables('apiIdentityId')]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')]",
+        "principalId": "[reference(variables('apiIdentityId'), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[variables('hostId')]",
+      "name": "[guid(variables('hostId'), variables('apiIdentityId'), 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b')]",
+      "dependsOn": [
+        "[variables('hostId')]",
+        "[variables('apiIdentityId')]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b')]",
+        "principalId": "[reference(variables('apiIdentityId'), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[variables('jobsId')]",
+      "name": "[guid(variables('jobsId'), variables('apiIdentityId'), '69a216fc-b8fb-44d8-bc22-1f3c2cd27a39')]",
+      "dependsOn": [
+        "[variables('jobsId')]",
+        "[variables('apiIdentityId')]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '69a216fc-b8fb-44d8-bc22-1f3c2cd27a39')]",
+        "principalId": "[reference(variables('apiIdentityId'), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[variables('jobsId')]",
+      "name": "[guid(variables('jobsId'), variables('workerIdentityId'), '4f6d3b9b-027b-4f4c-9142-0e5a2a2247e0')]",
+      "dependsOn": [
+        "[variables('jobsId')]",
+        "[variables('workerIdentityId')]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4f6d3b9b-027b-4f4c-9142-0e5a2a2247e0')]",
+        "principalId": "[reference(variables('workerIdentityId'), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[variables('apiInsightsId')]",
+      "name": "[guid(variables('apiInsightsId'), variables('apiIdentityId'), '3913510d-42f4-4e42-8a64-420c390055eb')]",
+      "dependsOn": [
+        "[variables('apiInsightsId')]",
+        "[variables('apiIdentityId')]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '3913510d-42f4-4e42-8a64-420c390055eb')]",
+        "principalId": "[reference(variables('apiIdentityId'), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[variables('workerInsightsId')]",
+      "name": "[guid(variables('workerInsightsId'), variables('workerIdentityId'), '3913510d-42f4-4e42-8a64-420c390055eb')]",
+      "dependsOn": [
+        "[variables('workerInsightsId')]",
+        "[variables('workerIdentityId')]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '3913510d-42f4-4e42-8a64-420c390055eb')]",
+        "principalId": "[reference(variables('workerIdentityId'), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Web/staticSites",
+      "apiVersion": "2024-04-01",
+      "name": "[variables('site')]",
+      "sku": {
+        "name": "Free",
+        "tier": "Free"
+      },
+      "location": "[parameters('frontendLocation')]",
+      "properties": {}
+    },
+    {
+      "type": "Microsoft.Web/serverfarms",
+      "apiVersion": "2024-04-01",
+      "name": "[variables('plan')]",
+      "sku": {
+        "name": "FC1",
+        "tier": "FlexConsumption"
+      },
+      "kind": "functionapp",
+      "location": "[parameters('location')]",
+      "properties": {
+        "reserved": true
+      }
+    },
+    {
+      "type": "Microsoft.Web/sites",
+      "apiVersion": "2025-03-01",
+      "name": "[variables('api')]",
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {
+          "[variables('apiIdentityId')]": {}
+        }
+      },
+      "kind": "functionapp,linux",
+      "location": "[parameters('location')]",
+      "dependsOn": [
+        "[variables('planId')]",
+        "[variables('siteId')]",
+        "[variables('apiIdentityId')]",
+        "[variables('apiInsightsId')]",
+        "[variables('cosmosId')]",
+        "[variables('hostContainerId')]",
+        "[variables('filesContainerId')]",
+        "[variables('jobsId')]"
+      ],
+      "properties": {
+        "serverFarmId": "[variables('planId')]",
+        "httpsOnly": true,
+        "functionAppConfig": {
+          "deployment": {
+            "storage": {
+              "type": "blobContainer",
+              "value": "[concat(reference(variables('hostId'), '2023-05-01').primaryEndpoints.blob, 'app-package')]",
+              "authentication": {
+                "type": "UserAssignedIdentity",
+                "userAssignedIdentityResourceId": "[variables('apiIdentityId')]"
+              }
+            }
+          },
+          "runtime": {
+            "name": "dotnet-isolated",
+            "version": "10.0"
+          },
+          "scaleAndConcurrency": {
+            "maximumInstanceCount": 40,
+            "instanceMemoryMB": 2048
+          }
+        },
+        "siteConfig": {
+          "ftpsState": "Disabled",
+          "minTlsVersion": "1.2",
+          "cors": {
+            "allowedOrigins": "[union(createArray(concat('https://', reference(variables('siteId'), '2024-04-01').defaultHostname)), if(empty(parameters('customOrigin')), json('[]'), createArray(parameters('customOrigin'))))]"
+          },
+          "appSettings": [
+            {
+              "name": "CosmosDb__Endpoint",
+              "value": "[reference(variables('cosmosId'), '2024-05-15').documentEndpoint]"
+            },
+            {
+              "name": "ExecutionBus__fullyQualifiedNamespace",
+              "value": "[concat(variables('bus'), '.servicebus.windows.net')]"
+            },
+            {
+              "name": "AZURE_CLIENT_ID",
+              "value": "[reference(variables('apiIdentityId'), '2023-01-31').clientId]"
+            },
+            {
+              "name": "APPLICATIONINSIGHTS_CONNECTION_STRING",
+              "value": "[reference(variables('apiInsightsId'), '2020-02-02').ConnectionString]"
+            },
+            {
+              "name": "APPLICATIONINSIGHTS_AUTHENTICATION_STRING",
+              "value": "[concat('ClientId=', reference(variables('apiIdentityId'), '2023-01-31').clientId, ';Authorization=AAD')]"
+            },
+            {
+              "name": "Entra__Audience",
+              "value": "[parameters('apiAudience')]"
+            },
+            {
+              "name": "AzureWebJobsStorage__accountName",
+              "value": "[variables('host')]"
+            },
+            {
+              "name": "AzureWebJobsStorage__credential",
+              "value": "managedidentity"
+            },
+            {
+              "name": "AzureWebJobsStorage__clientId",
+              "value": "[reference(variables('apiIdentityId'), '2023-01-31').clientId]"
+            },
+            {
+              "name": "BlobStorage__ServiceUri",
+              "value": "[reference(variables('filesId'), '2023-05-01').primaryEndpoints.blob]"
+            },
+            {
+              "name": "BlobStorage__ContainerName",
+              "value": "source-files"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Web/sites/basicPublishingCredentialsPolicies",
+      "apiVersion": "2024-04-01",
+      "name": "[variables('ftp')]",
+      "dependsOn": [
+        "[variables('apiId')]"
+      ],
+      "properties": {
+        "allow": false
+      }
+    },
+    {
+      "type": "Microsoft.Web/sites/basicPublishingCredentialsPolicies",
+      "apiVersion": "2024-04-01",
+      "name": "[variables('scm')]",
+      "dependsOn": [
+        "[variables('apiId')]"
+      ],
+      "properties": {
+        "allow": true
+      }
+    },
+    {
+      "type": "Microsoft.Network/networkSecurityGroups",
+      "apiVersion": "2024-05-01",
+      "name": "[variables('nsg')]",
+      "location": "[parameters('location')]",
+      "condition": "[parameters('deployVm')]",
+      "properties": {
+        "securityRules": [
+          {
+            "name": "DenyInbound",
+            "properties": {
+              "protocol": "*",
+              "sourcePortRange": "*",
+              "destinationPortRange": "*",
+              "sourceAddressPrefix": "*",
+              "destinationAddressPrefix": "*",
+              "access": "Deny",
+              "priority": 100,
+              "direction": "Inbound"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Network/virtualNetworks",
+      "apiVersion": "2024-05-01",
+      "name": "[variables('network')]",
+      "location": "[parameters('location')]",
+      "condition": "[parameters('deployVm')]",
+      "dependsOn": [
+        "[variables('nsgId')]"
+      ],
+      "properties": {
+        "addressSpace": {
+          "addressPrefixes": [
+            "10.82.0.0/16"
+          ]
+        },
+        "subnets": [
+          {
+            "name": "worker",
+            "properties": {
+              "addressPrefix": "10.82.0.0/24",
+              "networkSecurityGroup": {
+                "id": "[variables('nsgId')]"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Network/publicIPAddresses",
+      "apiVersion": "2024-05-01",
+      "name": "[variables('ip')]",
+      "sku": {
+        "name": "Standard"
+      },
+      "location": "[parameters('location')]",
+      "condition": "[parameters('deployVm')]",
+      "properties": {
+        "publicIPAllocationMethod": "Static",
+        "publicIPAddressVersion": "IPv4"
+      }
+    },
+    {
+      "type": "Microsoft.Network/networkInterfaces",
+      "apiVersion": "2024-05-01",
+      "name": "[variables('nic')]",
+      "location": "[parameters('location')]",
+      "condition": "[parameters('deployVm')]",
+      "dependsOn": [
+        "[variables('networkId')]",
+        "[variables('ipId')]"
+      ],
+      "properties": {
+        "ipConfigurations": [
+          {
+            "name": "primary",
+            "properties": {
+              "privateIPAllocationMethod": "Dynamic",
+              "subnet": {
+                "id": "[concat(variables('networkId'), '/subnets/worker')]"
+              },
+              "publicIPAddress": {
+                "id": "[variables('ipId')]"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Compute/virtualMachines",
+      "apiVersion": "2024-07-01",
+      "name": "[variables('vm')]",
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {
+          "[variables('workerIdentityId')]": {}
+        }
+      },
+      "location": "[parameters('location')]",
+      "condition": "[parameters('deployVm')]",
+      "dependsOn": [
+        "[variables('workerIdentityId')]",
+        "[variables('nicId')]",
+        "[variables('registryId')]",
+        "[variables('workerInsightsId')]",
+        "[variables('cosmosId')]",
+        "[variables('busId')]"
+      ],
+      "properties": {
+        "hardwareProfile": {
+          "vmSize": "[parameters('vmSize')]"
+        },
+        "storageProfile": {
+          "imageReference": {
+            "publisher": "Canonical",
+            "offer": "ubuntu-24_04-lts",
+            "sku": "server",
+            "version": "latest"
+          },
+          "osDisk": {
+            "createOption": "FromImage",
+            "diskSizeGB": 32,
+            "deleteOption": "Delete",
+            "managedDisk": {
+              "storageAccountType": "StandardSSD_LRS"
+            },
+            "name": "[concat(variables('prefix'), '-worker-os')]"
+          }
+        },
+        "osProfile": {
+          "computerName": "editor-worker",
+          "adminUsername": "editoradmin",
+          "linuxConfiguration": {
+            "disablePasswordAuthentication": true,
+            "ssh": {
+              "publicKeys": [
+                {
+                  "path": "/home/editoradmin/.ssh/authorized_keys",
+                  "keyData": "[parameters('sshPublicKey')]"
+                }
+              ]
+            }
+          },
+          "customData": "[base64(join(concat(createArray('#!/bin/bash', 'cat >/etc/editor.env <<''ENV''', concat('CosmosDb__Endpoint=', reference(variables('cosmosId'), '2024-05-15').documentEndpoint), concat('ExecutionBus__fullyQualifiedNamespace=', concat(variables('bus'), '.servicebus.windows.net')), concat('AZURE_CLIENT_ID=', reference(variables('workerIdentityId'), '2023-01-31').clientId), concat('APPLICATIONINSIGHTS_CONNECTION_STRING=', reference(variables('workerInsightsId'), '2020-02-02').ConnectionString), concat('REGISTRY=', reference(variables('registryId'), '2025-11-01').loginServer), concat('TENANT=', subscription().tenantId), 'ENV'), variables('bootstrap')), uriComponentToString('%0A')))]"
+        },
+        "networkProfile": {
+          "networkInterfaces": [
+            {
+              "id": "[variables('nicId')]"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "outputs": {
+    "frontendOrigin": {
+      "type": "string",
+      "value": "[concat('https://', reference(variables('siteId'), '2024-04-01').defaultHostname)]"
+    },
+    "apiBaseUrl": {
+      "type": "string",
+      "value": "[concat('https://', reference(variables('apiId'), '2025-03-01').defaultHostName, '/api')]"
+    },
+    "apiName": {
+      "type": "string",
+      "value": "[variables('api')]"
+    },
+    "registryLoginServer": {
+      "type": "string",
+      "value": "[reference(variables('registryId'), '2025-11-01').loginServer]"
+    },
+    "workerSettings": {
+      "type": "object",
+      "value": {
+        "CosmosDb__Endpoint": "[reference(variables('cosmosId'), '2024-05-15').documentEndpoint]",
+        "ExecutionBus__fullyQualifiedNamespace": "[concat(variables('bus'), '.servicebus.windows.net')]",
+        "AZURE_CLIENT_ID": "[reference(variables('workerIdentityId'), '2023-01-31').clientId]",
+        "APPLICATIONINSIGHTS_CONNECTION_STRING": "[reference(variables('workerInsightsId'), '2020-02-02').ConnectionString]"
+      }
+    }
+  }
+}
