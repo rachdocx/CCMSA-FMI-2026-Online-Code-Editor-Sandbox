@@ -71,6 +71,8 @@ The API runs on Azure Functions. An Ubuntu VM runs [a .NET background service](b
 
 | Parameter | Value |
 |---|---|
+| `prefix` | Defaults to `rgab80`. Choose a new lowercase alphanumeric prefix if a global name is taken. |
+| `createRegistryToken` | Set true on the first deployment only. Keep false on all subsequent incremental deployments to preserve the GitHub credential. |
 | `apiAudience` | API application client ID used as the token audience |
 | `location` / `frontendLocation` | `swedencentral` / `eastus2` by default |
 | `customOrigin` | Optional HTTPS origin without a trailing slash |
