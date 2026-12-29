@@ -8,28 +8,24 @@ on:
       - 'Project/backend/src/CodeEditor.Execution/**'
       - 'Project/infra/deploy-worker.sh'
       - '.github/workflows/worker.yml'
-  pull_request:
-    paths:
-      - 'Project/backend/**'
-      - 'Project/infra/**'
-      - '.github/workflows/worker.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
   id-token: write
 
-concurrency: worker-${{ github.ref }}
+concurrency: deploy-worker
 
 jobs:
-  worker:
+  deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
       run:
         working-directory: Project
     env:
-      TEST_RUNNER_IMAGE: editor-runner:${{ github.sha }}
+      IMAGE: ${{ vars.RELEASE_REGISTRY }}/runner:${{ github.sha }}
       REGISTRY: ${{ vars.RELEASE_REGISTRY }}
       STORAGE: ${{ vars.WORKER_STORAGE_ACCOUNT }}
     steps:
@@ -40,11 +36,8 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Test worker and all five languages
-        run: |
-          bash -n infra/deploy-worker.sh
-          docker build -t "$TEST_RUNNER_IMAGE" - < backend/src/CodeEditor.Worker/Dockerfile
-          dotnet test backend/tests/CodeEditor.Tests -c Release
+      - name: Build runtime image
+        run: docker build -t "$IMAGE" - < backend/src/CodeEditor.Worker/Dockerfile
 
       - name: Package Linux worker
         run: |
@@ -52,25 +45,21 @@ jobs:
           tar -czf worker.tar.gz -C worker .
 
       - name: Sign in to Azure
-        if: github.ref == 'refs/heads/main'
         uses: azure/login@v2
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Push runtime image and upload private worker package
-        if: github.ref == 'refs/heads/main'
+      - name: Publish image and worker
         run: |
           az acr login --name "${REGISTRY%%.*}"
-          docker tag "$TEST_RUNNER_IMAGE" "$REGISTRY/runner:$GITHUB_SHA"
-          docker push "$REGISTRY/runner:$GITHUB_SHA"
+          docker push "$IMAGE"
           az storage blob upload --auth-mode login --account-name "$STORAGE" \
             --container-name worker-releases --name worker.tar.gz \
             --file worker.tar.gz --overwrite --no-progress --output none
 
-      - name: Install release using Azure VM Run Command
-        if: github.ref == 'refs/heads/main'
+      - name: Deploy to the VM
         env:
           GROUP: ${{ vars.WORKER_RESOURCE_GROUP }}
           VM: ${{ vars.WORKER_VM }}

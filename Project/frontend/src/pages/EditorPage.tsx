@@ -24,7 +24,7 @@ export function EditorPage() {
       {account && (
         <div>
           <p>{account.username}</p>
-          <button type="button" size-="small" onClick={handleLogout}>
+          <button type="button" onClick={handleLogout}>
             Log out
           </button>
         </div>

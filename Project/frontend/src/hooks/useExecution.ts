@@ -22,7 +22,10 @@ export function useExecution(accountId: string | undefined, projectId: string, f
     }
   });
 
-  const pollingRunId = execution?.status === "queued" || execution?.status === "running" ? execution.runId : null;
+  let pollingRunId: string | null = null;
+  if (execution?.status === "queued" || execution?.status === "running") {
+    pollingRunId = execution.runId;
+  }
   
   const isRunning = execution?.status === "submitting" || pollingRunId !== null;
 
@@ -60,7 +63,7 @@ export function useExecution(accountId: string | undefined, projectId: string, f
   async function handleRun(code: string, saveChanges?: () => Promise<void>) {
     setExecution({ status: "submitting" });
     try {
-      await saveChanges?.();
+      if (saveChanges) await saveChanges();
       const { runId } = await runFile(projectId, fileId, code);
       setExecution({ runId, status: "queued" });
       try {

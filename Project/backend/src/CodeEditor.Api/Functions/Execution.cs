@@ -4,11 +4,12 @@ using CodeEditor.Execution;
 using CodeEditor_Api.Auth;
 using CodeEditor_Api.DTOs;
 using CodeEditor_Api.Repositories;
-using CodeEditor_Api.Services;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Azure.Cosmos;
 using Microsoft.Azure.Functions.Worker;
+using Microsoft.Extensions.Logging;
 
 namespace CodeEditor_Api.Functions;
 
@@ -16,13 +17,16 @@ public class Execution
 {
     private readonly ProjectRepository _projectRepository;
     private readonly RunRepository _runs;
-    private readonly ExecutionQueue _executionQueue;
+    private readonly ServiceBusSender _sender;
+    private readonly ILogger<Execution> _logger;
 
-    public Execution(ProjectRepository projectRepository, RunRepository runs, ExecutionQueue executionQueue)
+    public Execution(ProjectRepository projectRepository, RunRepository runs,
+        ServiceBusSender sender, ILogger<Execution> logger)
     {
         _projectRepository = projectRepository;
         _runs = runs;
-        _executionQueue = executionQueue;
+        _sender = sender;
+        _logger = logger;
     }
 
     [Function("ExecutionQueue")]
@@ -61,10 +65,18 @@ public class Execution
 
         try
         {
-            await _executionQueue.EnqueueAsync(run, input.Content);
+            var job = new RunJob(run.Id, userId, input.Content);
+            await _sender.SendMessageAsync(new ServiceBusMessage(BinaryData.FromObjectAsJson(job, JsonSerializerOptions.Web))
+            {
+                MessageId = runId,
+                TimeToLive = Run.QueueLifetime,
+                ContentType = "application/json"
+            });
         }
-        catch (ServiceBusException)
+        catch (ServiceBusException ex)
         {
+            _logger.LogError("Could not queue run {RunId} for {Language}. Service Bus reason {Reason}",
+                runId, run.Language, ex.Reason);
             run.Status = RunStatus.Failed;
             run.Error = "The queue is temporarily unavailable.";
             await _runs.SaveAsync(run);
@@ -74,6 +86,7 @@ public class Execution
             };
         }
 
+        _logger.LogInformation("Queued run {RunId} for {Language}", runId, run.Language);
         return new AcceptedResult($"/api/runs/{runId}", new { runId });
     }
 
