@@ -68,11 +68,11 @@
         "description": "Lowercase letters and digits. Select a unique prefix for globally named services."
       }
     },
-    "createRegistryToken": {
-      "type": "bool",
-      "defaultValue": false,
+    "githubSubjectPrefix": {
+      "type": "string",
+      "minLength": 8,
       "metadata": {
-        "description": "Enable only for the first deployment. Recreating the ACR token invalidates its GitHub password."
+        "description": "Trusted repository's exact OIDC sub_claim_prefix, including repo:. Only the main branch can publish and run commands on the VM."
       }
     }
   },
@@ -90,9 +90,6 @@
     "workerInsightsId": "[resourceId('microsoft.insights/components', variables('workerInsights'))]",
     "registry": "[concat(variables('prefix'), 'acr')]",
     "registryId": "[resourceId('Microsoft.ContainerRegistry/registries', variables('registry'))]",
-    "pushScope": "[concat(variables('registry'), '/runner-push')]",
-    "pushScopeId": "[resourceId('Microsoft.ContainerRegistry/registries/scopeMaps', variables('registry'), 'runner-push')]",
-    "pushToken": "[concat(variables('registry'), '/github-runner-push')]",
     "host": "[concat(variables('prefix'), 'host')]",
     "hostId": "[resourceId('Microsoft.Storage/storageAccounts', variables('host'))]",
     "hostContainer": "[concat(variables('host'), '/default/app-package')]",
@@ -128,103 +125,13 @@
     "ipId": "[resourceId('Microsoft.Network/publicIPAddresses', variables('ip'))]",
     "nic": "[concat(variables('prefix'), '-nic')]",
     "nicId": "[resourceId('Microsoft.Network/networkInterfaces', variables('nic'))]",
-    "bootstrap": [
-      "set -euo pipefail",
-      "export DEBIAN_FRONTEND=noninteractive",
-      "apt-get update",
-      "apt-get install -y docker.io curl ca-certificates jq",
-      "systemctl enable --now docker",
-      "useradd --system --create-home --groups docker --shell /usr/sbin/nologin editorworker",
-      "install -d /opt/editor",
-      "cat >/etc/systemd/system/editor-worker.service <<'UNIT'",
-      "[[Unit]",
-      "Description=Code editor queue consumer",
-      "After=docker.service network-online.target",
-      "Requires=docker.service",
-      "ConditionPathExists=/opt/editor/current/CodeEditor_Worker",
-      "",
-      "[[Service]",
-      "User=editorworker",
-      "EnvironmentFile=/etc/editor.env",
-      "EnvironmentFile=/opt/editor/current/image.env",
-      "WorkingDirectory=/opt/editor/current",
-      "ExecStart=/opt/editor/current/CodeEditor_Worker",
-      "Restart=always",
-      "RestartSec=10",
-      "TimeoutStopSec=90",
-      "",
-      "[[Install]",
-      "WantedBy=multi-user.target",
-      "UNIT",
-      "cat >/usr/local/bin/editor-update <<'SCRIPT'",
-      "#!/bin/bash",
-      "set -euo pipefail",
-      "cd /opt/editor",
-      "export DOCKER_CONFIG=$(mktemp -d)",
-      "trap 'rm -rf \"$DOCKER_CONFIG\"' EXIT",
-      "# Exchange the VM identity token for a temporary read-only registry login.",
-      "curl -fsS --noproxy '*' -H Metadata:true \"http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fmanagement.azure.com%2F&client_id=$AZURE_CLIENT_ID\" |",
-      "  jq -erj .access_token |",
-      "  curl -fsS --data-urlencode access_token@- -d \"grant_type=access_token&service=$REGISTRY&tenant=$TENANT\" \"https://$REGISTRY/oauth2/exchange\" |",
-      "  jq -er .refresh_token |",
-      "  docker login \"$REGISTRY\" -u 00000000-0000-0000-0000-000000000000 --password-stdin",
-      "",
-      "# The worker image is just a release archive. Only submissions run in containers.",
-      "docker pull \"$REGISTRY/worker:stable\"",
-      "release=$(docker image inspect --format '{{index .Config.Labels \"revision\"}}' \"$REGISTRY/worker:stable\")",
-      "echo \"$release\" | grep -Eq '^[0-9a-f]{40}$'",
-      "if [ \"$(readlink current || true)\" = \"$release\" ]; then exit 0; fi",
-      "docker pull \"$REGISTRY/runner:$release\"",
-      "if [ ! -d \"$release\" ]; then",
-      "  stage=$(mktemp -d /opt/editor/release.XXXXXXXX)",
-      "  chmod 755 \"$stage\"",
-      "  archive=$(docker create \"$REGISTRY/worker:stable\" /worker/CodeEditor_Worker)",
-      "  docker cp \"$archive:/worker/.\" \"$stage/\"",
-      "  docker rm \"$archive\"",
-      "  test -x \"$stage/CodeEditor_Worker\"",
-      "  echo \"Runner__Image=$REGISTRY/runner:$release\" > \"$stage/image.env\"",
-      "  mv \"$stage\" \"$release\"",
-      "fi",
-      "previous=$(readlink current || true)",
-      "ln -sfn \"$release\" next",
-      "mv -Tf next current",
-      "systemctl restart editor-worker",
-      "sleep 5",
-      "if ! systemctl is-active --quiet editor-worker; then",
-      "  if [ -n \"$previous\" ]; then",
-      "    ln -sfn \"$previous\" current",
-      "    systemctl restart editor-worker",
-      "  fi",
-      "  exit 1",
-      "fi",
-      "SCRIPT",
-      "chmod 755 /usr/local/bin/editor-update",
-      "cat >/etc/systemd/system/editor-update.service <<'UNIT'",
-      "[[Unit]",
-      "Description=Install published editor release",
-      "After=network-online.target docker.service",
-      "Requires=docker.service",
-      "",
-      "[[Service]",
-      "Type=oneshot",
-      "EnvironmentFile=/etc/editor.env",
-      "ExecStart=/usr/local/bin/editor-update",
-      "TimeoutStartSec=15min",
-      "UNIT",
-      "cat >/etc/systemd/system/editor-update.timer <<'UNIT'",
-      "[[Timer]",
-      "OnBootSec=30s",
-      "OnUnitInactiveSec=5min",
-      "",
-      "[[Install]",
-      "WantedBy=timers.target",
-      "UNIT",
-      "systemctl daemon-reload",
-      "systemctl enable editor-worker.service",
-      "systemctl enable --now editor-update.timer",
-      ""
-    ],
-    "vm": "[concat(variables('prefix'), '-worker')]"
+    "vm": "[concat(variables('prefix'), '-worker')]",
+    "publisher": "[concat(variables('prefix'), '-publisher-uami')]",
+    "publisherId": "[resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', variables('publisher'))]",
+    "releases": "[concat(variables('files'), '/default/worker-releases')]",
+    "releasesId": "[resourceId('Microsoft.Storage/storageAccounts/blobServices/containers', variables('files'), 'default', 'worker-releases')]",
+    "vmId": "[resourceId('Microsoft.Compute/virtualMachines',variables('vm'))]",
+    "commandRole": "[guid(resourceGroup().id, variables('vm'), 'run-command')]"
   },
   "resources": [
     {
@@ -298,35 +205,6 @@
         "adminUserEnabled": false,
         "roleAssignmentMode": "LegacyRegistryPermissions"
       }
-    },
-    {
-      "type": "Microsoft.ContainerRegistry/registries/scopeMaps",
-      "apiVersion": "2023-07-01",
-      "name": "[variables('pushScope')]",
-      "dependsOn": [
-        "[variables('registryId')]"
-      ],
-      "properties": {
-        "actions": [
-          "repositories/runner/content/write",
-          "repositories/runner/content/read",
-          "repositories/worker/content/read",
-          "repositories/worker/content/write"
-        ]
-      }
-    },
-    {
-      "type": "Microsoft.ContainerRegistry/registries/tokens",
-      "apiVersion": "2023-07-01",
-      "name": "[variables('pushToken')]",
-      "dependsOn": [
-        "[variables('pushScopeId')]"
-      ],
-      "properties": {
-        "scopeMapId": "[variables('pushScopeId')]",
-        "status": "enabled"
-      },
-      "condition": "[parameters('createRegistryToken')]"
     },
     {
       "type": "Microsoft.Storage/storageAccounts",
@@ -917,7 +795,7 @@
               ]
             }
           },
-          "customData": "[base64(join(concat(createArray('#!/bin/bash', 'cat >/etc/editor.env <<''ENV''', concat('CosmosDb__Endpoint=', reference(variables('cosmosId'), '2024-05-15').documentEndpoint), concat('ExecutionBus__fullyQualifiedNamespace=', concat(variables('bus'), '.servicebus.windows.net')), concat('AZURE_CLIENT_ID=', reference(variables('workerIdentityId'), '2023-01-31').clientId), concat('APPLICATIONINSIGHTS_CONNECTION_STRING=', reference(variables('workerInsightsId'), '2020-02-02').ConnectionString), concat('REGISTRY=', reference(variables('registryId'), '2025-11-01').loginServer), concat('TENANT=', subscription().tenantId), 'ENV'), variables('bootstrap')), uriComponentToString('%0A')))]"
+          "customData": "[base64(join(createArray('#cloud-config','write_files:','  - path: /etc/editor.env','    permissions: ''0600''','    encoding: b64',concat('    content: ',base64(join(createArray(concat('CosmosDb__Endpoint=', reference(variables('cosmosId'), '2024-05-15').documentEndpoint), concat('ExecutionBus__fullyQualifiedNamespace=', concat(variables('bus'), '.servicebus.windows.net')), concat('AZURE_CLIENT_ID=', reference(variables('workerIdentityId'), '2023-01-31').clientId), concat('APPLICATIONINSIGHTS_CONNECTION_STRING=', reference(variables('workerInsightsId'), '2020-02-02').ConnectionString), concat('REGISTRY=', reference(variables('registryId'), '2025-11-01').loginServer), concat('TENANT=', subscription().tenantId)),uriComponentToString('%0A'))))),uriComponentToString('%0A')))]"
         },
         "networkProfile": {
           "networkInterfaces": [
@@ -927,6 +805,126 @@
           ]
         }
       }
+    },
+    {
+      "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "apiVersion": "2023-05-01",
+      "name": "[variables('releases')]",
+      "dependsOn": [
+        "[variables('filesId')]"
+      ],
+      "properties": {
+        "publicAccess": "None"
+      }
+    },
+    {
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "apiVersion": "2023-01-31",
+      "name": "[variables('publisher')]",
+      "location": "[parameters('location')]"
+    },
+    {
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials",
+      "apiVersion": "2023-01-31",
+      "name": "[concat(variables('publisher'),'/github-main')]",
+      "dependsOn": [
+        "[variables('publisherId')]"
+      ],
+      "properties": {
+        "issuer": "https://token.actions.githubusercontent.com",
+        "subject": "[concat(parameters('githubSubjectPrefix'),':ref:refs/heads/main')]",
+        "audiences": [
+          "api://AzureADTokenExchange"
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleDefinitions",
+      "apiVersion": "2022-04-01",
+      "name": "[variables('commandRole')]",
+      "condition": "[parameters('deployVm')]",
+      "properties": {
+        "roleName": "[concat(variables('vm'), '-deploy-', uniqueString(resourceGroup().id))]",
+        "description": "Read VM status and invoke Run Command for worker deployments.",
+        "type": "CustomRole",
+        "assignableScopes": [
+          "[resourceGroup().id]"
+        ],
+        "permissions": [
+          {
+            "actions": [
+              "Microsoft.Compute/virtualMachines/read",
+              "Microsoft.Compute/virtualMachines/instanceView/read",
+              "Microsoft.Compute/virtualMachines/runCommand/action"
+            ],
+            "notActions": [],
+            "dataActions": [],
+            "notDataActions": []
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[variables('releasesId')]",
+      "name": "[guid(variables('releasesId'),variables('publisherId'),'ba92f5b4-2d11-453d-a403-e96b0029c9fe')]",
+      "dependsOn": [
+        "[variables('releasesId')]",
+        "[variables('publisherId')]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')]",
+        "principalId": "[reference(variables('publisherId'), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[variables('releasesId')]",
+      "name": "[guid(variables('releasesId'),variables('workerIdentityId'),'2a2b9908-6ea1-4ae2-8e65-a410df84e7d1')]",
+      "dependsOn": [
+        "[variables('releasesId')]",
+        "[variables('workerIdentityId')]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '2a2b9908-6ea1-4ae2-8e65-a410df84e7d1')]",
+        "principalId": "[reference(variables('workerIdentityId'), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[variables('registryId')]",
+      "name": "[guid(variables('registryId'),variables('publisherId'),'8311e382-0749-4cb8-b61a-304f252e45ec')]",
+      "dependsOn": [
+        "[variables('registryId')]",
+        "[variables('publisherId')]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '8311e382-0749-4cb8-b61a-304f252e45ec')]",
+        "principalId": "[reference(variables('publisherId'), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      }
+    },
+    {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[variables('vmId')]",
+      "name": "[guid(variables('vmId'),variables('publisherId'),variables('commandRole'))]",
+      "dependsOn": [
+        "[variables('vmId')]",
+        "[variables('publisherId')]",
+        "[resourceId('Microsoft.Authorization/roleDefinitions', variables('commandRole'))]"
+      ],
+      "properties": {
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', variables('commandRole'))]",
+        "principalId": "[reference(variables('publisherId'), '2023-01-31').principalId]",
+        "principalType": "ServicePrincipal"
+      },
+      "condition": "[parameters('deployVm')]"
     }
   ],
   "outputs": {
@@ -954,6 +952,30 @@
         "AZURE_CLIENT_ID": "[reference(variables('workerIdentityId'), '2023-01-31').clientId]",
         "APPLICATIONINSIGHTS_CONNECTION_STRING": "[reference(variables('workerInsightsId'), '2020-02-02').ConnectionString]"
       }
+    },
+    "AZURE_CLIENT_ID": {
+      "type": "string",
+      "value": "[reference(variables('publisherId'),'2023-01-31').clientId]"
+    },
+    "AZURE_TENANT_ID": {
+      "type": "string",
+      "value": "[subscription().tenantId]"
+    },
+    "AZURE_SUBSCRIPTION_ID": {
+      "type": "string",
+      "value": "[subscription().subscriptionId]"
+    },
+    "WORKER_STORAGE_ACCOUNT": {
+      "type": "string",
+      "value": "[variables('files')]"
+    },
+    "WORKER_RESOURCE_GROUP": {
+      "type": "string",
+      "value": "[resourceGroup().name]"
+    },
+    "WORKER_VM": {
+      "type": "string",
+      "value": "[variables('vm')]"
     }
   }
 }

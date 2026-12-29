@@ -6,39 +6,30 @@ using Microsoft.Extensions.Logging;
 
 namespace CodeEditor.Worker;
 
-public sealed class QueueListener : BackgroundService
+public sealed class QueueListener : IHostedService, IAsyncDisposable
 {
-    private readonly ServiceBusClient _client;
+    private readonly ServiceBusProcessor _processor;
     private readonly RunWorker _worker;
     private readonly ILogger<QueueListener> _logger;
 
     public QueueListener(ServiceBusClient client, RunWorker worker, ILogger<QueueListener> logger)
     {
-        _client = client;
         _worker = worker;
         _logger = logger;
-    }
-
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        var options = new ServiceBusProcessorOptions
+        _processor = client.CreateProcessor(RunJob.QueueName, new ServiceBusProcessorOptions
         {
             MaxConcurrentCalls = 1,
             AutoCompleteMessages = false
-        };
-        await using var processor = _client.CreateProcessor(RunJob.QueueName, options);
-        processor.ProcessMessageAsync += ProcessMessageAsync;
-        processor.ProcessErrorAsync += LogErrorAsync;
-        await processor.StartProcessingAsync(stoppingToken);
-        try
-        {
-            await Task.Delay(Timeout.Infinite, stoppingToken);
-        }
-        finally
-        {
-            await processor.StopProcessingAsync();
-        }
+        });
+        _processor.ProcessMessageAsync += ProcessMessageAsync;
+        _processor.ProcessErrorAsync += LogErrorAsync;
     }
+
+    public Task StartAsync(CancellationToken token) => _processor.StartProcessingAsync(token);
+
+    public Task StopAsync(CancellationToken token) => _processor.StopProcessingAsync(token);
+
+    public ValueTask DisposeAsync() => _processor.DisposeAsync();
 
     internal async Task ProcessMessageAsync(ProcessMessageEventArgs args)
     {

@@ -1,56 +1,82 @@
-name: Test and release VM worker
+name: Deploy VM worker
+
 on:
   push:
     branches: [main]
     paths:
-      - 'Project/backend/**'
+      - 'Project/backend/src/CodeEditor.Worker/**'
+      - 'Project/backend/src/CodeEditor.Execution/**'
+      - 'Project/infra/deploy-worker.sh'
       - '.github/workflows/worker.yml'
   pull_request:
     paths:
       - 'Project/backend/**'
+      - 'Project/infra/**'
       - '.github/workflows/worker.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency: worker-${{ github.ref }}
 
 jobs:
-  release:
+  worker:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: Project
     env:
       TEST_RUNNER_IMAGE: editor-runner:${{ github.sha }}
       REGISTRY: ${{ vars.RELEASE_REGISTRY }}
+      STORAGE: ${{ vars.WORKER_STORAGE_ACCOUNT }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
 
-      - name: Test worker and all five languages in Docker
+      - name: Test worker and all five languages
         run: |
-          docker build -t "$TEST_RUNNER_IMAGE" Project/backend/src/CodeEditor.Runner
-          dotnet test Project/backend/tests/CodeEditor.Tests -c Release
-          dotnet publish Project/backend/src/CodeEditor.Worker -c Release -r linux-x64 --self-contained -o worker
-          printf 'FROM scratch\nCOPY . /worker/\n' | docker build --label "revision=$GITHUB_SHA" -t editor-worker -f - worker
+          bash -n infra/deploy-worker.sh
+          docker build -t "$TEST_RUNNER_IMAGE" - < backend/src/CodeEditor.Worker/Dockerfile
+          dotnet test backend/tests/CodeEditor.Tests -c Release
 
-      - name: Sign in to ACR
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: docker/login-action@v3
+      - name: Package Linux worker
+        run: |
+          dotnet publish backend/src/CodeEditor.Worker -c Release -r linux-x64 --self-contained -o worker
+          tar -czf worker.tar.gz -C worker .
+
+      - name: Sign in to Azure
+        if: github.ref == 'refs/heads/main'
+        uses: azure/login@v2
         with:
-          registry: ${{ vars.RELEASE_REGISTRY }}
-          username: github-runner-push
-          password: ${{ secrets.ACR_RELEASE_PASSWORD }}
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Publish runner and worker, then promote the pair
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      - name: Push runtime image and upload private worker package
+        if: github.ref == 'refs/heads/main'
         run: |
-          : "${REGISTRY:?Set RELEASE_REGISTRY}"
+          az acr login --name "${REGISTRY%%.*}"
           docker tag "$TEST_RUNNER_IMAGE" "$REGISTRY/runner:$GITHUB_SHA"
           docker push "$REGISTRY/runner:$GITHUB_SHA"
-          docker tag editor-worker "$REGISTRY/worker:$GITHUB_SHA"
-          docker push "$REGISTRY/worker:$GITHUB_SHA"
-          docker tag editor-worker "$REGISTRY/worker:stable"
-          docker push "$REGISTRY/worker:stable"
+          az storage blob upload --auth-mode login --account-name "$STORAGE" \
+            --container-name worker-releases --name worker.tar.gz \
+            --file worker.tar.gz --overwrite --no-progress --output none
+
+      - name: Install release using Azure VM Run Command
+        if: github.ref == 'refs/heads/main'
+        env:
+          GROUP: ${{ vars.WORKER_RESOURCE_GROUP }}
+          VM: ${{ vars.WORKER_VM }}
+        run: |
+          checksum=$(sha256sum worker.tar.gz | cut -d' ' -f1)
+          az vm run-command invoke -g "$GROUP" -n "$VM" --command-id RunShellScript \
+            --scripts @infra/deploy-worker.sh --parameters "$GITHUB_SHA" "$STORAGE" "$checksum" \
+            --query 'value[].message' -o tsv | tee deployment.log
+          grep -Fx "Worker active: $GITHUB_SHA" deployment.log

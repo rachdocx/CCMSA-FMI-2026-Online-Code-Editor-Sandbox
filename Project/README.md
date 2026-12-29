@@ -24,7 +24,7 @@ The API runs on Azure Functions. An Ubuntu VM runs [a .NET background service](b
 
 - **Code Execution**: Run a file in a disposable Linux container with resource and execution time limits.
 
-- **Execution History**: Execution metadata, outputs (`stdout`/`stderr`), exit codes, and durations are logged in **Azure Cosmos DB**.
+- **Execution History**: Execution metadata, outputs (`stdout`/`stderr`), exit codes, and statuses are stored in **Azure Cosmos DB**.
 
 - **AI Debug Assistant (planned)**: Send failing code and error outputs to **Azure OpenAI (GPT-4o)** to get root-cause explanations and suggested fixes.
 
@@ -38,8 +38,8 @@ The API runs on Azure Functions. An Ubuntu VM runs [a .NET background service](b
 
 1. The browser sends the current editor contents to the API. The API validates the Entra token and file ownership, creates a queued run in Cosmos DB and returns a run ID after sending the job to Service Bus.
 2. A .NET background service on the VM receives the run ID, user ID and source from the `run-jobs` queue. It loads the language from Cosmos DB and marks the run as running. The VM makes the connection to Service Bus, so the worker needs no public HTTP endpoint.
-3. The worker starts one disposable Docker container from a locally cached [runner image](backend/src/CodeEditor.Runner/Dockerfile). The same image supports Python, JavaScript, Java, C and C++. The VM pulls it from Azure Container Registry (ACR) at release time.
-4. The worker sends the language and source to the container through standard input as JSON. [Runner.cs](backend/src/CodeEditor.Runner/Runner.cs) runs the submission as an unprivileged user. Compilation and execution share 30 seconds. The runner writes one JSON result to standard output with the exit code, timeout flag and up to 20,000 characters of combined output.
+3. The worker starts one disposable Docker container from a locally cached [runner image](backend/src/CodeEditor.Worker/Dockerfile). The same image supports Python, JavaScript, Java, C and C++. The VM pulls it from Azure Container Registry (ACR) at release time.
+4. The worker selects a fixed command for the language and pipes the source directly into the container. The container writes it to a temporary file and runs the compiler or interpreter as an unprivileged user. The worker gives Docker 30 seconds including startup, compilation and execution. It records the exit code and up to 20,000 characters of combined output.
 5. The worker removes the container even on failure, saves the result through [RunRepository.cs](backend/src/CodeEditor.Execution/RunRepository.cs) and completes the message. The editor polls `GET /api/runs/{runId}` for the result. Service Bus can redeliver a job.
 
 ![VM networking and execution sequence](Assets/networking.drawio.png)
@@ -50,11 +50,11 @@ The API runs on Azure Functions. An Ubuntu VM runs [a .NET background service](b
 |---|---|
 | Static Web Apps (Free) | Hosts React and Monaco. Microsoft Entra ID handles personal Microsoft account sign-in. |
 | Azure Functions (Flex Consumption) | Runs the .NET 10 HTTP API. Its managed identity can send jobs, access source files and update the database. |
-| Blob Storage | Keeps saved files in the private `source-files` container. A separate account holds the Functions host data and deployment package. |
+| Blob Storage | Keeps saved files in the private `source-files` container. The separate private `worker-releases` container holds the self-contained Linux worker archive. A separate account holds the Functions host data and deployment package. |
 | Cosmos DB for NoSQL | The `CodeEditor` database shares 400 RU/s across `Projects` and `Runs`. The partition keys are `/UserId` for Projects and `/userId` for Runs. The casing matches each model’s JSON. |
 | Service Bus (Basic) | Holds jobs for up to five minutes. Submissions can expire while the VM is offline. |
-| Ubuntu 24.04 VM | Hosts the .NET service and Docker. Its identity can receive jobs, update `Runs` and pull images. An NSG denies inbound connections. A static IPv4 address provides outbound connectivity. |
-| Container Registry (Basic) | Stores the Linux AMD64 runner and the self-contained worker release by Git commit. |
+| Ubuntu 24.04 VM | Hosts the .NET service and Docker. Its identity can receive jobs, update `Runs` read the worker archive and pull images. An NSG denies inbound connections. A static IPv4 address provides outbound connectivity. |
+| Container Registry (Basic) | Stores only the five-language runtime image, tagged with the Git commit. |
 | Application Insights | Separate API and worker telemetry resources share a Log Analytics workspace. The worker authenticates its exporter with the VM identity. |
 
 ### Deploying to a new subscription
@@ -72,12 +72,12 @@ The API runs on Azure Functions. An Ubuntu VM runs [a .NET background service](b
 | Parameter | Value |
 |---|---|
 | `prefix` | Defaults to `rgab80`. Choose a new lowercase alphanumeric prefix if a global name is taken. |
-| `createRegistryToken` | Set true on the first deployment only. Keep false on all subsequent incremental deployments to preserve the GitHub credential. |
+| `githubSubjectPrefix` | Copy the exact `sub_claim_prefix` from the repository’s [OIDC configuration](https://api.github.com/repos/rachdocx/CCMSA-FMI-2026-Online-Code-Editor-Sandbox/actions/oidc/customization/sub). For this repository use `repo:rachdocx@184566220/CCMSA-FMI-2026-Online-Code-Editor-Sandbox@1455830627`. ARM appends the main branch restriction. |
 | `apiAudience` | API application client ID used as the token audience |
 | `location` / `frontendLocation` | `swedencentral` / `eastus2` by default |
 | `customOrigin` | Optional HTTPS origin without a trailing slash |
 | `cosmosFreeTier` | Defaults to true. If the subscription's slot is taken, review pricing before enabling paid throughput. |
-| `deployVm` | Leave false until the worker workflow has published its first release. Redeploy with true in the same group to add compute. |
+| `deployVm` | Set true when ready to create the worker VM. The VM must be running for deployment. |
 | `vmSize` / `sshPublicKey` | Default `Standard_B2als_v2` with a 32 GiB Standard SSD. Supply an SSH **public** key when enabling the VM. SSH ingress stays closed. |
 
 ### Release from GitHub Actions
@@ -92,32 +92,34 @@ In the existing repository open **Settings → Secrets and variables → Actions
 | `VITE_ENTRA_API_SCOPE` | Full delegated scope, e.g. `api://<api-client-id>/access_as_user` |
 | `VITE_ENTRA_REDIRECT_URI` | Exact registered SPA URL, including its trailing slash |
 | `RELEASE_REGISTRY` | ARM output `registryLoginServer`, without a URL scheme |
+| `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | Same-named ARM outputs for GitHub OIDC. The client ID belongs to the publisher identity. |
+| `WORKER_RESOURCE_GROUP`, `WORKER_VM`, `WORKER_STORAGE_ACCOUNT` | Same-named ARM outputs for the target group, VM and storage account. |
 
 | Repository secret | Source |
 |---|---|
 | `API_PUBLISH_PROFILE` | New API Function App → Download publish profile. SCM publishing is enabled for this workflow. |
 | `FRONTEND_DEPLOYMENT_TOKEN` | New Static Web App → Manage deployment token |
-| `ACR_RELEASE_PASSWORD` | ACR → Tokens → `github-runner-push` → generate a password. This token can publish both the runner and the host executable. Protect it like a VM administrator credential. |
 
-1. Run **Test and release VM worker**. Pull requests run tests only. On `main`, the workflow tests all five languages in Docker, publishes `runner:<commit>` and `worker:<commit>`, then promotes the worker package to `worker:stable`. Verify both repositories and the stable tag in ACR.
-2. Run **Deploy API** and **Deploy frontend**. Changes to GitHub variables alone require a fresh build. Keep the existing deployment and DNS separate until the new site passes the smoke test.
-3. Redeploy the same ARM file in the same group with `deployVm=true`, the same API audience and an SSH public key. Verify quota for two regional and Basv2 vCPUs first. Cloud-init runs once at VM creation. Changes to bootstrap scripts require updating or replacing an existing VM separately.
-4. The VM installs Docker. The systemd timer checks ACR at boot and every five minutes using the VM identity. It extracts the worker executable from the release package, pulls the matching runner and restarts `editor-worker` on a new revision. The worker runs directly on Ubuntu. The package container is never started. A green publish workflow confirms publication only.
-5. In **VM → Run command → RunShellScript**, check the following after startup.
+### Deploy the worker
+
+Run **Deploy VM worker** on main after the VM has finished starting. Run **Deploy API** and **Deploy frontend** for a fresh environment. Protect main because the deployment identity can execute commands as root on the worker VM.
+
+1. [GitHub Actions](../.github/workflows/worker.yml) builds the runtime image and tests all five languages. Pull requests end after testing and packaging.
+2. On main, GitHub signs in using OIDC. It pushes `runner:<commit>` to ACR and uploads the Linux worker to `worker-releases/worker.tar.gz` in Blob Storage.
+3. Azure Run Command runs [deploy-worker.sh](infra/deploy-worker.sh) on the VM. The VM uses its own identity to download the package and matching image. The script verifies the archive checksum, installs the worker and restarts the systemd service. A failed startup switches back to the previous installation when available.
+4. The worker starts automatically after a reboot. If the VM was deallocated during a release, start it and rerun the workflow. A successful deployment checks the service process. Verify execution separately below.
+
+To inspect the deployment, use **VM → Run command → RunShellScript**.
 
 ```sh
-cloud-init status --long
-docker info
 readlink /opt/editor/current
-systemctl is-active editor-worker editor-update.timer
-journalctl -u editor-update -u editor-worker -n 40 --no-pager
+systemctl is-active editor-worker
+journalctl -u editor-worker -n 40 --no-pager
 ```
-
-The revision must match the published commit. If updates fail, check the VM identity’s registry pull permission and the update logs. To roll back, promote a previously tested worker tag to `stable` and retain its matching runner. Monitor disk space as cached releases accumulate.
 
 ### Verify execution
 
-Run `dotnet test backend/tests/CodeEditor.Tests -c Release` from the Project directory. Linux integration tests require a local runner image and Docker running Linux containers. Set `TEST_RUNNER_IMAGE` to that image tag to include them. CI supplies this automatically.
+Run `dotnet test backend/tests/CodeEditor.Tests -c Release` from the Project directory. Linux integration tests require a local runner image and Docker running Linux containers. Build with `docker build -t editor-runner:local - < backend/src/CodeEditor.Worker/Dockerfile` and set `TEST_RUNNER_IMAGE` to `editor-runner:local` to include them. CI supplies this automatically.
 
 Sign in to the new frontend and run `print("hello")` in a Python file. Confirm the API returns a run ID, Cosmos DB records a finished run and the editor shows `hello`. Repeat for JavaScript, Java, C and C++. Check a compiler error and a timeout. Confirm no `editor-run-` container remains after completion. Test before opening access to other users.
 

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text.Json;
 using CodeEditor.Worker.DTOs;
 
 namespace CodeEditor.Worker.Services;
@@ -18,8 +17,31 @@ public sealed class DockerRunner : IRunner
         _image = image;
     }
 
-    internal ProcessStartInfo CreateCommand(string name)
+    internal ProcessStartInfo CreateCommand(string name, string language)
     {
+        // Only fixed commands go to the shell. Source arrives separately on stdin.
+        string command;
+        switch (language)
+        {
+            case "Python":
+                command = "cat > main.py && exec python3 main.py";
+                break;
+            case "JavaScript":
+                command = "cat > main.js && exec node main.js";
+                break;
+            case "Java":
+                command = "cat > Main.java && exec java -Xmx256m Main.java";
+                break;
+            case "C":
+                command = "cat > main.c && gcc main.c -o main && exec ./main";
+                break;
+            case "Cpp":
+                command = "cat > main.cpp && g++ main.cpp -o main && exec ./main";
+                break;
+            default:
+                throw new ArgumentException("Unsupported language.", nameof(language));
+        }
+
         return new ProcessStartInfo("docker")
         {
             ArgumentList =
@@ -30,7 +52,8 @@ public sealed class DockerRunner : IRunner
                 "--cpus=1", "--memory=1g", "--memory-swap=1g", "--pids-limit=128",
                 "--tmpfs=/workspace:rw,exec,nosuid,nodev,size=64m,uid=10001,gid=10001",
                 "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777",
-                "--log-driver=none", _image
+                "--log-driver=none", _image,
+                "/bin/sh", "-c", "exec 2>&1; " + command
             },
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
@@ -42,23 +65,27 @@ public sealed class DockerRunner : IRunner
     {
         string name = "editor-run-" + Guid.NewGuid().ToString("N");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(50));
-        using var docker = Process.Start(CreateCommand(name))!;
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        using var docker = Process.Start(CreateCommand(name, language))!;
         try
         {
-            var error = docker.StandardError.ReadToEndAsync(deadline.Token);
-            var output = ReadResultAsync(docker.StandardOutput, deadline.Token);
-            await docker.StandardInput.WriteAsync(JsonSerializer.Serialize(new { language, source }).AsMemory(), deadline.Token);
+            // The shell combines program output and errors. Docker diagnostics stay separate.
+            var diagnostics = ReadOutputAsync(docker.StandardError, deadline.Token);
+            var output = ReadOutputAsync(docker.StandardOutput, deadline.Token);
+            await docker.StandardInput.WriteAsync(source.AsMemory(), deadline.Token);
             docker.StandardInput.Close();
-            var json = await output;
             await docker.WaitForExitAsync(deadline.Token);
-            var diagnostic = await error;
-            if (docker.ExitCode != 0)
-                throw new InvalidOperationException($"Docker exited with {docker.ExitCode}. {diagnostic}");
 
-            var result = JsonSerializer.Deserialize<ExecutionResultDto>(json, JsonSerializerOptions.Web);
-            if (result is null) throw new InvalidDataException("Missing runner result.");
-            return result;
+            string error = await diagnostics;
+            if (docker.ExitCode != 0 && error.Length > 0)
+                throw new InvalidOperationException($"Docker exited with {docker.ExitCode}. {error}");
+
+            return new ExecutionResultDto
+            {
+                ExitCode = docker.ExitCode,
+                Output = await output,
+                TimedOut = false
+            };
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
@@ -77,12 +104,20 @@ public sealed class DockerRunner : IRunner
         }
     }
 
-    private static async Task<string> ReadResultAsync(StreamReader reader, CancellationToken token)
+    private static async Task<string> ReadOutputAsync(StreamReader reader, CancellationToken token)
     {
-        // JSON escapes can expand the runner's 20,000 characters.
-        var buffer = new char[128 * 1024];
-        int length = await reader.ReadBlockAsync(buffer.AsMemory(), token);
-        if (length == buffer.Length) throw new InvalidDataException("Runner output exceeded the limit.");
-        return new string(buffer, 0, length);
+        var buffer = new char[20_000];
+        int count = await reader.ReadBlockAsync(buffer.AsMemory(), token);
+        string output = new string(buffer, 0, count);
+
+        // Drain excess output so a full pipe cannot block the container.
+        bool truncated = false;
+        while (await reader.ReadAsync(buffer.AsMemory(), token) > 0)
+            truncated = true;
+
+        if (truncated)
+            return output + "\n[Output truncated]";
+
+        return output;
     }
 }
