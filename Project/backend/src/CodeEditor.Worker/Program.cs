@@ -7,6 +7,7 @@ using CodeEditor.Worker.Services;
 using Microsoft.Azure.Cosmos;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using OpenTelemetry.Resources;
 
 var builder = Host.CreateApplicationBuilder(args);
 var config = builder.Configuration;
@@ -27,7 +28,9 @@ builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = Tim
 
 if (!string.IsNullOrEmpty(config["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
 {
-    builder.Services.AddOpenTelemetry().UseAzureMonitorExporter(options => options.Credential = credential);
+    builder.Services.AddOpenTelemetry()
+        .ConfigureResource(resource => resource.AddService("CodeEditor.Worker"))
+        .UseAzureMonitorExporter(options => options.Credential = credential);
 }
 
 await builder.Build().RunAsync();

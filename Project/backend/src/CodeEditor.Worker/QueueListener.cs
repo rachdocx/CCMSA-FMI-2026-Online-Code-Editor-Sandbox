@@ -36,8 +36,21 @@ public sealed class QueueListener : IHostedService, IAsyncDisposable
         var job = args.Message.Body.ToObjectFromJson<RunJob>(JsonSerializerOptions.Web);
         if (job is null) throw new JsonException("Missing job.");
 
-        await _worker.ProcessRunAsync(job, args.CancellationToken);
-        await args.CompleteMessageAsync(args.Message);
+        var wait = DateTimeOffset.UtcNow - args.Message.EnqueuedTime;
+        _logger.LogInformation("Received run {RunId} after {QueueMs} ms in Service Bus, delivery {DeliveryCount}",
+            job.RunId, Math.Max(0, (long)wait.TotalMilliseconds), args.Message.DeliveryCount);
+
+        try
+        {
+            await _worker.ProcessRunAsync(job, args.CancellationToken);
+            await args.CompleteMessageAsync(args.Message);
+        }
+        catch (Exception ex) when (!args.CancellationToken.IsCancellationRequested)
+        {
+            _logger.LogError("Could not process or acknowledge run {RunId}. Error type {ErrorType}",
+                job.RunId, ex.GetType().Name);
+            throw;
+        }
     }
 
     private Task LogErrorAsync(ProcessErrorEventArgs args)

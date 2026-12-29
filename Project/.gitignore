@@ -4,3 +4,6 @@ Library/
 !Assets/networking.drawio
 *.drawio.bkp
 *.drawio.dtmp
+
+# Local-only tests
+/backend/tests/

@@ -32,7 +32,10 @@ jobs:
           VITE_ENTRA_API_SCOPE: ${{ vars.VITE_ENTRA_API_SCOPE }}
           VITE_ENTRA_REDIRECT_URI: ${{ vars.VITE_ENTRA_REDIRECT_URI }}
         run: |
-          : "${VITE_API_BASE_URL:?}" "${VITE_ENTRA_CLIENT_ID:?}" "${VITE_ENTRA_API_SCOPE:?}" "${VITE_ENTRA_REDIRECT_URI:?}"
+          : "${VITE_API_BASE_URL:?Missing API URL}"
+          : "${VITE_ENTRA_CLIENT_ID:?Missing app ID}"
+          : "${VITE_ENTRA_API_SCOPE:?Missing API scope}"
+          : "${VITE_ENTRA_REDIRECT_URI:?Missing redirect URL}"
           npm ci
           npm run build
 

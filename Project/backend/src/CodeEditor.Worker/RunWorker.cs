@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CodeEditor.Execution;
 using CodeEditor.Worker.Services;
 using Microsoft.Extensions.Logging;
@@ -26,6 +27,7 @@ public class RunWorker
         if (run.Status == RunStatus.Expired)
         {
             await _runs.SaveAsync(run);
+            _logger.LogWarning("Run {RunId} for {Language} expired before execution", run.Id, run.Language);
             return;
         }
 
@@ -33,6 +35,9 @@ public class RunWorker
         run.ExpiresAt = DateTimeOffset.UtcNow + Run.ExecutionLimit;
         await _runs.SaveAsync(run);
 
+        var timer = Stopwatch.StartNew();
+        var level = LogLevel.Information;
+        string? errorType = null;
         try
         {
             var result = await _runner.ExecuteAsync(run.Language, job.Source, token);
@@ -40,6 +45,7 @@ public class RunWorker
             run.Output = result.Output;
             if (result.TimedOut)
             {
+                level = LogLevel.Warning;
                 run.Status = RunStatus.TimedOut;
                 run.Error = "The container run timed out.";
             }
@@ -58,11 +64,16 @@ public class RunWorker
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Could not execute run {RunId}", run.Id);
+            level = LogLevel.Error;
+            errorType = ex.GetType().Name;
             run.Status = RunStatus.Failed;
             run.Error = "The worker could not execute the run.";
         }
 
+        timer.Stop();
         await _runs.SaveAsync(run);
+        _logger.Log(level,
+            "Saved run {RunId} for {Language}. Status {RunStatus}, execution {ExecutionMs} ms, exit code {ExitCode}, error {ErrorType}",
+            run.Id, run.Language, run.Status.ToString(), timer.ElapsedMilliseconds, run.ExitCode, errorType);
     }
 }

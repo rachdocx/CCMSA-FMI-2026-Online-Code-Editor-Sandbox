@@ -10,14 +10,12 @@ using CodeEditor_Api.Repositories;
 using Microsoft.Azure.Cosmos;
 using Azure.Storage.Blobs;
 
-// handling the token parsed from the frontend
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.IdentityModel.Validators;
 
 using CodeEditor_Api.Auth;
 using Azure.Messaging.ServiceBus;
-using CodeEditor_Api.Services;
 
 var builder = FunctionsApplication.CreateBuilder(args);
 
@@ -47,19 +45,18 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
             RequireSignedTokens = true
         };
     });
-// Service Bus for the runners
+
+var azureCredential = new DefaultAzureCredential();
 var serviceBusHost = builder.Configuration["ExecutionBus:fullyQualifiedNamespace"] ?? throw new InvalidOperationException("Set ExecutionBus__fullyQualifiedNamespace.");
 
-builder.Services.AddSingleton(new ServiceBusClient(serviceBusHost, new DefaultAzureCredential(),
+builder.Services.AddSingleton(new ServiceBusClient(serviceBusHost, azureCredential,
     new ServiceBusClientOptions
     {
         RetryOptions = new ServiceBusRetryOptions { TryTimeout = TimeSpan.FromSeconds(10), MaxRetries = 1 }
     }));
 builder.Services.AddSingleton(services =>
     services.GetRequiredService<ServiceBusClient>().CreateSender(RunJob.QueueName));
-builder.Services.AddSingleton<ExecutionQueue>();
 
-var azureCredential = new DefaultAzureCredential();
 var endpoint = builder.Configuration["CosmosDb:Endpoint"]
     ?? throw new InvalidOperationException("Set CosmosDb:Endpoint.");
 var key = builder.Configuration["CosmosDb:Key"];
@@ -96,7 +93,7 @@ if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("APPLICATIONINSIGHT
 {
     builder.Services.AddOpenTelemetry()
         .UseFunctionsWorkerDefaults()
-        .UseAzureMonitorExporter();
+        .UseAzureMonitorExporter(options => options.Credential = azureCredential);
 }
 
 builder.Build().Run();
