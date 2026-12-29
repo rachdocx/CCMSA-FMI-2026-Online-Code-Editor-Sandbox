@@ -36,11 +36,18 @@ public class RunWorker
         try
         {
             var result = await _runner.ExecuteAsync(run.Language, job.Source, token);
-            // update the metadata
             run.ExitCode = result.ExitCode;
             run.Output = result.Output;
-            run.Status = result.TimedOut ? RunStatus.TimedOut : RunStatus.Finished;
-            run.Error = result.TimedOut ? "The container run timed out." : null;
+            if (result.TimedOut)
+            {
+                run.Status = RunStatus.TimedOut;
+                run.Error = "The container run timed out.";
+            }
+            else
+            {
+                run.Status = RunStatus.Finished;
+                run.Error = null;
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {

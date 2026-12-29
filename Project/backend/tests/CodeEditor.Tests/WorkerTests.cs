@@ -116,7 +116,7 @@ public class WorkerTests : IRunStore, IRunner
         _failSave = failSave;
         await using var receiver = new TestReceiver();
         await using var client = new ServiceBusClient("example.servicebus.windows.net", new Azure.Identity.AzureCliCredential());
-        using var listener = new QueueListener(client, _worker, NullLogger<QueueListener>.Instance);
+        await using var listener = new QueueListener(client, _worker, NullLogger<QueueListener>.Instance);
         var body = BinaryData.FromString("""{"runId":"123","userId":"alice","source":"print('hello')"}""");
         var message = ServiceBusModelFactory.ServiceBusReceivedMessage(body);
         var args = new ProcessMessageEventArgs(message, receiver, "test", default);
@@ -136,7 +136,7 @@ public class WorkerTests : IRunStore, IRunner
     [Fact]
     public void RequiresIsolationWithoutPortOrHostMount()
     {
-        var command = new DockerRunner("runner:test").CreateCommand("editor-run-test");
+        var command = new DockerRunner("runner:test").CreateCommand("editor-run-test", "Python");
         foreach (var option in new[] { "--network=none", "--read-only", "--cap-drop=ALL",
                  "--user=10001:10001", "--pull=never", "--rm", "--memory=1g", "--cpus=1", "--pids-limit=128" })
             Assert.Contains(option, command.ArgumentList);
@@ -189,6 +189,21 @@ public class SandboxTests
         var failure = await runner.ExecuteAsync("C", "invalid code", default);
         Assert.NotEqual(0, failure.ExitCode);
         Assert.Contains("error", failure.Output);
+    }
+
+    [SandboxFact]
+    public async Task PreservesSourceAndProgramExitCode()
+    {
+        var result = await Sandbox().ExecuteAsync("Python", """
+            import sys
+            print('$(echo literal) café', flush=True)
+            print('error text', file=sys.stderr)
+            sys.exit(125)
+            """, default);
+
+        Assert.Equal(125, result.ExitCode);
+        Assert.Equal("$(echo literal) café\nerror text\n", result.Output);
+        Assert.False(result.TimedOut);
     }
 
     [SandboxFact]
