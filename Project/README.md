@@ -33,7 +33,7 @@ The worker and Docker keep running between submissions. The VM downloads [one im
 
 Each submission gets **30 seconds, one CPU and 1 GiB of memory**. The container runs as an unprivileged user with networking disabled. Containers share the VM's Linux kernel.
 
-[View the networking and execution diagram](Assets/networking.drawio.png)
+![Networking and execution flow](Assets/networking.drawio.png)
 
 ## Deployment
 
